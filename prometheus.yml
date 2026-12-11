@@ -1,0 +1,47 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+
+# Service metrics arrive from the Collector over OTLP; these resource attributes become labels.
+otlp:
+  promote_resource_attributes:
+    - service.name
+    - service.instance.id
+
+# Scrape jobs a stack adds for its own services, so their names stay out of this file. No file means no extra jobs.
+scrape_config_files:
+  - /etc/prometheus/scrape.d/*.yml
+
+rule_files:
+  - /etc/prometheus/rules/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+  # The telemetry pipeline's own health: what the Collector and Jaeger dropped or refused, and Prometheus itself.
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8888"]
+  - job_name: jaeger
+    static_configs:
+      - targets: ["jaeger:8888"]
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+  # Consumer lag and broker health, from the exporter beside Kafka.
+  - job_name: kafka
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+  # Cluster status, disk against the watermarks and JVM heap, from the exporter beside OpenSearch.
+  - job_name: opensearch
+    static_configs:
+      - targets: ["opensearch-exporter:9114"]

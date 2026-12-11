@@ -1,0 +1,74 @@
+{{/*
+  The alert email: for each alert, its summary, what it means and what to check first, its runbook section, its labels
+  and when it started or ended. The runbook line is defined in a file the entrypoint writes at start, with a link when
+  ALERTMANAGER_RUNBOOK_BASE_URL is set and nothing when it isn't.
+*/}}
+
+{{ define "email.alert.html" -}}
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ template "__subject" . }}</title>
+</head>
+<body style="margin:0;padding:16px;background:#f4f4f5;color:#18181b;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5">
+<div style="max-width:640px;margin:0 auto">
+{{- if .Alerts.Firing }}
+<h2 style="margin:0 0 12px;font-size:16px;color:#b91c1c">Firing: {{ len .Alerts.Firing }}</h2>
+{{- range .Alerts.Firing }}{{ template "email.alert.card.html" . }}{{ end }}
+{{- end }}
+{{- if .Alerts.Resolved }}
+<h2 style="margin:0 0 12px;font-size:16px;color:#15803d">Resolved: {{ len .Alerts.Resolved }}</h2>
+{{- range .Alerts.Resolved }}{{ template "email.alert.card.html" . }}{{ end }}
+{{- end }}
+</div>
+</body>
+</html>
+{{- end }}
+
+{{ define "email.alert.card.html" }}
+<div style="background:#ffffff;border:1px solid #e4e4e7;border-radius:6px;padding:12px 16px;margin:0 0 12px">
+<p style="margin:0 0 4px;font-weight:600">{{ .Labels.alertname }}{{ with .Labels.severity }} · {{ . }}{{ end }}</p>
+{{- with .Annotations.summary }}
+<p style="margin:0 0 8px">{{ . }}</p>
+{{- end }}
+{{- with .Annotations.description }}
+<p style="margin:0 0 8px;color:#3f3f46">{{ . }}</p>
+{{- end }}
+{{- template "email.runbook.html" . }}
+<p style="margin:0;color:#71717a;font-size:12px">
+{{- range .Labels.SortedPairs }}{{ if and (ne .Name "alertname") (ne .Name "severity") }}{{ .Name }}={{ .Value }} {{ end }}{{ end }}<br>
+{{- if eq .Status "firing" }}Since {{ .StartsAt.UTC.Format "2006-01-02 15:04 UTC" }}{{ else }}Ended {{ .EndsAt.UTC.Format "2006-01-02 15:04 UTC" }}{{ end }}</p>
+</div>
+{{- end }}
+
+{{ define "email.runbook.linked.html" }}
+{{- with .Annotations.runbook_url }}
+<p style="margin:0 0 8px">Runbook: <a href="{{ template "email.runbook.url" . }}" style="color:#1d4ed8">{{ template "email.runbook.url" . }}</a></p>
+{{- end }}
+{{- end }}
+
+{{ define "email.alert.text" -}}
+{{ if .Alerts.Firing }}FIRING: {{ len .Alerts.Firing }}
+{{ range .Alerts.Firing }}{{ template "email.alert.card.text" . }}{{ end }}{{ end -}}
+{{ if .Alerts.Resolved }}RESOLVED: {{ len .Alerts.Resolved }}
+{{ range .Alerts.Resolved }}{{ template "email.alert.card.text" . }}{{ end }}{{ end -}}
+{{- end }}
+
+{{ define "email.alert.card.text" }}
+{{ .Labels.alertname }}{{ with .Labels.severity }} ({{ . }}){{ end }}
+{{ with .Annotations.summary }}{{ . }}
+{{ end }}{{ with .Annotations.description }}
+{{ . }}
+{{ end }}{{ template "email.runbook.text" . }}
+{{ range .Labels.SortedPairs }}{{ if and (ne .Name "alertname") (ne .Name "severity") }}{{ .Name }}={{ .Value }} {{ end }}{{ end }}
+{{ if eq .Status "firing" }}Since {{ .StartsAt.UTC.Format "2006-01-02 15:04 UTC" }}{{ else }}Ended {{ .EndsAt.UTC.Format "2006-01-02 15:04 UTC" }}{{ end }}
+{{ end }}
+
+{{ define "email.runbook.linked.text" }}{{ with .Annotations.runbook_url }}
+Runbook: {{ template "email.runbook.url" . }}
+{{ end }}{{ end }}
+
+{{/* An annotation that is already an absolute URL is used as it is; an anchor resolves against the base URL. */}}
+{{ define "email.runbook.url" }}{{ if match "^https?://" . }}{{ . }}{{ else }}{{ template "runbook.base_url" }}{{ . }}{{ end }}{{ end }}

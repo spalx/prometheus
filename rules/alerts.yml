@@ -1,0 +1,648 @@
+# Thresholds are deliberately conservative: an alert means a problem that lasted, not a blip.
+groups:
+  - name: watchdog
+    rules:
+      # Routed to an outside heartbeat check, never to email: when it stops arriving, alerting itself is down.
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Always firing: its heartbeat proves Prometheus and Alertmanager are alive"
+          description: >-
+            Not a problem: this alert always fires, and its heartbeat tells an outside check that Prometheus and
+            Alertmanager are alive. When that check reports the heartbeat missing, check first that the prometheus and
+            alertmanager containers are running, then the host itself.
+          runbook_url: "#watchdog"
+
+  - name: services
+    rules:
+      # Any service seen in the last day that went quiet, without naming services.
+      - alert: ServiceSilent
+        expr: |
+          group by (job) (max_over_time(nodejs_eventloop_utilization_ratio[1d]))
+          unless group by (job) (max_over_time(nodejs_eventloop_utilization_ratio[5m]))
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} has sent no metrics for 5 minutes"
+          description: >-
+            {{ $labels.job }} reported metrics in the last day and has sent none for 5 minutes: it stopped, keeps
+            restarting, or can't reach the OpenTelemetry Collector. Check first whether its container is running and
+            what its last log lines say. If every service went silent at once, check the Collector (Telemetry pipeline
+            dashboard, Up panel).
+          runbook_url: "#servicesilent"
+
+      # Kept 3 minutes past recovery: what it inhibits in Alertmanager resolves only after the next pushes land.
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 5m
+        keep_firing_for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} ({{ $labels.instance }}) can't be scraped"
+          description: >-
+            Prometheus can't scrape {{ $labels.job }} at {{ $labels.instance }}: it is stopped, unhealthy, or off
+            Prometheus's network. Check first its container's state and logs, then the Telemetry pipeline dashboard's Up
+            panel. While the target is the Collector, every service's metrics stop with it.
+          runbook_url: "#scrapetargetdown"
+
+      # Only with real traffic, so one 500 on an idle service doesn't alert.
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+            / sum by (job) (rate(http_server_request_duration_seconds_count[5m]))
+          ) > 0.05
+          and on (job) sum by (job) (rate(http_server_request_duration_seconds_count[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} answers {{ $value | humanizePercentage }} of requests with a 5xx"
+          description: >-
+            Over 5% of {{ $labels.job }}'s HTTP responses have been 5xx for 10 minutes. Check first the Services
+            dashboard for {{ $labels.job }}: 5xx responses by endpoint shows which route fails. Then its error log lines
+            in OpenSearch Dashboards, and a failing request's trace in Jaeger.
+          runbook_url: "#higherrorrate"
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.99, sum by (job, le) (rate(http_server_request_duration_seconds_bucket[5m]))) > 2
+          and on (job) sum by (job) (rate(http_server_request_duration_seconds_count[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} p99 latency is {{ $value | humanizeDuration }}"
+          description: >-
+            {{ $labels.job }}'s slowest 1% of requests have taken over 2 seconds for 10 minutes. Check first the
+            Services dashboard's Latency p95 by endpoint for {{ $labels.job }}, to find the slow route. Then a slow
+            request's trace in Jaeger, and the Postgres dashboard's Slowest queries and Locks and deadlocks for its
+            database.
+          runbook_url: "#highlatency"
+
+      - alert: EventLoopBlocked
+        expr: max by (job) (nodejs_eventloop_delay_p99_seconds) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} event-loop delay p99 is {{ $value | humanizeDuration }}"
+          description: >-
+            {{ $labels.job }}'s event loop has been delayed by over half a second (p99) for 10 minutes, so every request
+            and job in it waits. Check first the Node runtime dashboard for {{ $labels.job }}: Event-loop utilization,
+            Heap used and Garbage collection time tell CPU-bound work from memory pressure.
+          runbook_url: "#eventloopblocked"
+
+  - name: host
+    rules:
+      - alert: HostDiskFull
+        expr: |
+          min by (instance) (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.15
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Only {{ $value | humanizePercentage }} of the root filesystem is free"
+          description: >-
+            Under 15% of the host's root filesystem is free. When it fills, the databases, Kafka and OpenSearch stop
+            writing. Check first the Host dashboard's Free space panel for how fast it is filling, then `docker system
+            df` on the host: build cache, unused images and volumes are the usual causes.
+          runbook_url: "#hostdiskfull"
+
+      - alert: HostMemoryHigh
+        expr: max by (instance) (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.9
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the host's memory is used"
+          description: >-
+            Over 90% of the host's memory has been in use for 15 minutes; next, the kernel kills a process. Check first
+            the Containers dashboard's Memory working set for the container that grew, then, for a service, its Heap
+            used on the Node runtime dashboard.
+          runbook_url: "#hostmemoryhigh"
+
+      - alert: HostCpuHigh
+        expr: |
+          sum by (instance) (rate(node_cpu_seconds_total{mode!="idle"}[5m]))
+          / sum by (instance) (rate(node_cpu_seconds_total[5m])) > 0.9
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The host's CPU is {{ $value | humanizePercentage }} busy"
+          description: >-
+            The host's CPU has been over 90% busy for 15 minutes, so everything on it slows down. Check first the
+            Containers dashboard's CPU panel for the container using it, then that service's Node runtime dashboard, or
+            the Postgres dashboard's Slowest queries for a database.
+          runbook_url: "#hostcpuhigh"
+
+      # A host whose node metrics were seen in the last day and stopped: what a host that pushes its metrics shows when
+      # it, its agent or the path to this stack is down. A scraped host also raises ScrapeTargetDown, which inhibits it.
+      - alert: HostSilent
+        expr: |
+          group by (instance) (max_over_time(node_boot_time_seconds{job="node"}[1d]))
+          unless group by (instance) (max_over_time(node_boot_time_seconds{job="node"}[5m]))
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} has sent no host metrics for 5 minutes"
+          description: >-
+            A host that sent its host metrics in the last day has sent none for 5 minutes: the server, its agent or the
+            path to this stack is down. Check first whether the server answers, then its agent's containers and logs; a
+            401 there means its token no longer matches.
+          runbook_url: "#hostsilent"
+
+      - alert: ContainerRestarting
+        expr: max by (name) (changes(container_start_time_seconds{name!=""}[30m])) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.name }} started {{ $value }} times in 30 minutes"
+          description: >-
+            Container {{ $labels.name }} started more than twice in 30 minutes: it keeps crashing or failing its health
+            check. Check first its logs (`docker logs {{ $labels.name }}`) for the error before each exit, and `docker
+            inspect` for an out-of-memory kill. The Containers dashboard's Memory working set shows whether it reached
+            its limit.
+          runbook_url: "#containerrestarting"
+
+  - name: telemetry-pipeline
+    rules:
+      # A failed send has already been retried for a minute, and a failed enqueue met a full queue: either way the data
+      # is gone. One term per counter, because a pattern across names collides once rate() drops the name. Jaeger's
+      # store writes in the background after its exporter reports success, so its failures have their own counter.
+      - alert: TelemetryExportFailing
+        expr: |
+          sum by (job, exporter) (rate({__name__=~"otelcol_exporter_send_failed_spans(_total)?"}[5m])) > 0
+          or sum by (job, exporter) (rate({__name__=~"otelcol_exporter_send_failed_metric_points(_total)?"}[5m])) > 0
+          or sum by (job, exporter) (rate({__name__=~"otelcol_exporter_send_failed_log_records(_total)?"}[5m])) > 0
+          or sum by (job, exporter) (rate({__name__=~"otelcol_exporter_enqueue_failed_spans(_total)?"}[5m])) > 0
+          or sum by (job, exporter) (rate({__name__=~"otelcol_exporter_enqueue_failed_metric_points(_total)?"}[5m])) > 0
+          or sum by (job, exporter) (rate({__name__=~"otelcol_exporter_enqueue_failed_log_records(_total)?"}[5m])) > 0
+          or label_replace(sum by (job) (rate({__name__=~"jaeger_storage_bulk_index_errors(_total)?"}[5m])), "exporter", "jaeger_storage_exporter", "", "") > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} is dropping data its {{ $labels.exporter }} exporter can't deliver"
+          description: >-
+            {{ $labels.job }}'s {{ $labels.exporter }} exporter can't deliver data, even after retrying, so metrics,
+            traces or logs are being lost. Check first the Telemetry pipeline dashboard's Dropped per second and Queue
+            fill, then whether the destination (Prometheus, Jaeger or OpenSearch) is up and has disk left. {{
+            $labels.job }}'s logs name the error.
+          runbook_url: "#telemetryexportfailing"
+
+      # Raised by the memory limiter; the senders drop what is refused.
+      - alert: TelemetryRefused
+        expr: |
+          sum by (job, receiver) (rate({__name__=~"otelcol_receiver_refused_spans(_total)?"}[5m])) > 0
+          or sum by (job, receiver) (rate({__name__=~"otelcol_receiver_refused_metric_points(_total)?"}[5m])) > 0
+          or sum by (job, receiver) (rate({__name__=~"otelcol_receiver_refused_log_records(_total)?"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} is refusing data on its {{ $labels.receiver }} receiver"
+          description: >-
+            {{ $labels.job }} is refusing data on its {{ $labels.receiver }} receiver because its memory limiter is at
+            its limit, and the senders drop what it refuses. Check first the Telemetry pipeline dashboard's Collector
+            memory and Refused per second, then Queue fill: a slow or failing exporter backs data up into memory.
+          runbook_url: "#telemetryrefused"
+
+  - name: queues
+    rules:
+      # A job's last failed attempt counts as failed; a retry that succeeds never does. One failure is not an alert,
+      # and a rate held for minutes would never fire for a job that fails once an hour. Failure counts here, under
+      # business and under logs are anchored: the counter's rise within the window, never extrapolated, so a new series (its start
+      # zero and one push) reads as the failures it holds, and the threshold means exactly that many.
+      - alert: QueueJobsFailing
+        expr: sum by (job, queue) (increase(bullmq_jobs_processed_total{outcome="failed"}[1h] anchored)) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | printf \"%.0f\" }} jobs in queue {{ $labels.queue }} failed their last attempt within the last hour"
+          description: >-
+            Jobs in {{ $labels.job }}'s queue {{ $labels.queue }} are failing even after their retries. Check first the
+            Queues dashboard for {{ $labels.job }}: Failed and retried per minute shows when it started. Then {{
+            $labels.job }}'s error log lines in OpenSearch Dashboards for the reason.
+          runbook_url: "#queuejobsfailing"
+
+      # Several processes of one service report the same queue, so each state is taken once.
+      - alert: QueueBacklogGrowing
+        expr: |
+          min_over_time((sum by (job, queue) (max by (job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"})))[30m:1m]) > 0
+          and
+          sum by (job, queue) (max by (job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"}))
+            > sum by (job, queue) (max by (job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"} offset 30m))
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: queue {{ $labels.queue }} has kept growing for over 30 minutes and never emptied"
+          description: >-
+            Jobs in {{ $labels.job }}'s queue {{ $labels.queue }} arrive faster than they finish, and the queue hasn't
+            emptied in 30 minutes. Check first the Queues dashboard for {{ $labels.job }}: Waiting, Running and Job
+            duration p95 tell slower jobs from more of them. Then what the jobs wait on, such as the database or an
+            outside provider.
+          runbook_url: "#queuebackloggrowing"
+
+      # A queue that never finished a job has no counter at all, which counts as none finished.
+      - alert: QueueStuck
+        expr: |
+          max by (job, queue) (bullmq_queue_jobs{state="waiting"}) > 0
+          and on (job, queue) max by (job, queue) (bullmq_queue_jobs{state="active"}) == 0
+          unless on (job, queue) sum by (job, queue) (increase(bullmq_jobs_processed_total[15m])) > 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }}: queue {{ $labels.queue }} has jobs waiting, none running, and has finished none for 15 minutes"
+          description: >-
+            {{ $labels.job }}'s queue {{ $labels.queue }} has jobs waiting, none running, and has finished none for 15
+            minutes: its worker stopped, is paused or can't take jobs. Check first {{ $labels.job }}'s logs for its
+            worker and its Redis connection, then the Queues dashboard's Redis memory: a full Redis refuses every write.
+          runbook_url: "#queuestuck"
+
+  - name: kafka
+    rules:
+      # The exporter keeps answering while the broker is down, so the scrape stays up; only its broker count drops.
+      - alert: KafkaUnavailable
+        expr: max(kafka_brokers) < 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The Kafka exporter reaches no broker"
+          description: >-
+            The Kafka exporter reaches no broker, so no service can publish or consume events. Check first the Kafka
+            container's state and logs, then the Kafka dashboard's Brokers panel. A full disk is a common cause (Host
+            dashboard, Free space).
+          runbook_url: "#kafkaunavailable"
+
+      - alert: KafkaConsumerLagGrowing
+        expr: |
+          min_over_time((sum by (consumergroup, topic) (kafka_consumergroup_lag_sum))[30m:1m]) > 0
+          and
+          sum by (consumergroup, topic) (kafka_consumergroup_lag_sum)
+            > sum by (consumergroup, topic) (kafka_consumergroup_lag_sum offset 30m)
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer group {{ $labels.consumergroup }} has kept falling behind on {{ $labels.topic }} for over 30 minutes"
+          description: >-
+            Consumer group {{ $labels.consumergroup }} has kept falling behind on {{ $labels.topic }} for 30 minutes
+            without catching up: its consumer stopped, fails on a message, or is too slow. Check first the Kafka
+            dashboard's Consumer lag and Consumed per second for the group, then the consuming service's logs.
+          runbook_url: "#kafkaconsumerlaggrowing"
+
+  - name: postgres
+    rules:
+      # A stopped database, or one the exporter can no longer sign in to; a stopped exporter is ScrapeTargetDown.
+      - alert: PostgresDown
+        expr: max by (service) (pg_up{job="postgres"}) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }}'s Postgres exporter can't reach or sign in to its database"
+          description: >-
+            {{ $labels.service }}'s Postgres exporter can't reach or sign in to its database, so the database is
+            probably down, and {{ $labels.service }} with it. Check first the database container's state and logs, then
+            the host's free disk. A sign-in failure in the exporter's logs means its password no longer matches.
+          runbook_url: "#postgresdown"
+
+      # max_connections is per server, so every database and state of a service's server counts against it.
+      - alert: PostgresConnectionsNearLimit
+        expr: |
+          sum by (service) (pg_stat_activity_count{job="postgres"})
+            / max by (service) (pg_settings_max_connections{job="postgres"}) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }}'s Postgres uses {{ $value | humanizePercentage }} of its connections"
+          description: >-
+            {{ $labels.service }}'s Postgres has used over 80% of its max_connections for 10 minutes; at 100%, new
+            connections are refused. Check first the Postgres dashboard for {{ $labels.service }}: Connections by state
+            shows idle-in-transaction sessions or a leak, and Longest running transaction a stuck one.
+          runbook_url: "#postgresconnectionsnearlimit"
+
+      # Both thresholds: a large database growing steadily, or a tiny one doubling, is not fast growth.
+      - alert: PostgresDatabaseGrowingFast
+        expr: |
+          (
+            max by (service, datname) (pg_database_size_bytes{job="postgres"})
+              - max by (service, datname) (pg_database_size_bytes{job="postgres"} offset 6h)
+          ) > 500e6
+          and
+          max by (service, datname) (pg_database_size_bytes{job="postgres"})
+            / max by (service, datname) (pg_database_size_bytes{job="postgres"} offset 6h) > 1.2
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }}'s database {{ $labels.datname }} grew by more than 500 MB and 20% in 6 hours"
+          description: >-
+            {{ $labels.service }}'s database {{ $labels.datname }} grew by over 500 MB and 20% in 6 hours. Check first
+            the Postgres dashboard's Database size and Transactions per second for {{ $labels.service }}, then which
+            table grew: a runaway job, a retry loop or a missing cleanup.
+          runbook_url: "#postgresdatabasegrowingfast"
+
+  # Business flows. Volumes are low, so failures are counted in a window instead of as a share, as for queue jobs.
+  - name: business
+    rules:
+      # Declines are the customer's card; only errors mean the gateway itself is failing.
+      - alert: ChargeGatewayErrors
+        expr: sum(increase(billing_charges_total{outcome="error"}[15m] anchored)) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} charges ended in a payment gateway error within the last 15 minutes"
+          description: >-
+            Charges are ending in a payment gateway error, not a card decline: the gateway is down, unreachable or
+            rejecting the requests. Check first the Business dashboard's Charges per minute (its error line) and Gateway
+            latency p95, then billing's error log lines in OpenSearch Dashboards for the gateway's response.
+          runbook_url: "#chargegatewayerrors"
+
+      # Reconciliation runs every few minutes and may defer a charge a few rounds; two hours means it is stuck.
+      - alert: ChargesUnsettled
+        expr: max by (status) (billing_charges_unsettled_oldest_age_seconds) > 7200
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A charge has stayed unsettled ({{ $labels.status }}) for {{ $value | humanizeDuration }}"
+          description: >-
+            A charge has stayed {{ $labels.status }} for over 2 hours: reconciliation keeps deferring it, or isn't
+            running. Check first the Business dashboard's Unsettled charges, Oldest unsettled charge and Reconciliation
+            results, then billing's logs for the reconciliation job.
+          runbook_url: "#chargesunsettled"
+
+      - alert: CarrierOperationsFailing
+        expr: sum by (provider, operation) (increase(sim_provider_operations_total{outcome="failure"}[30m] anchored)) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} {{ $labels.operation }} attempts at {{ $labels.provider }} failed within the last 30 minutes"
+          description: >-
+            {{ $labels.operation }} keeps failing at {{ $labels.provider }}: the carrier is down, rejects the requests,
+            or its credentials changed. Check first the Business dashboard's Carrier failures per hour and Carrier
+            latency p95, then sim-provider-api's logs for the carrier's response.
+          runbook_url: "#carrieroperationsfailing"
+
+      - alert: MessagesFailing
+        expr: |
+          label_replace(sum(increase(sms_messages_total{outcome="failed"}[15m] anchored)) > 3, "channel", "SMS", "", "")
+          or
+          label_replace(sum(increase(email_messages_total{outcome="failed"}[15m] anchored)) > 3, "channel", "email", "", "")
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} {{ $labels.channel }} messages failed to send within the last 15 minutes"
+          description: >-
+            {{ $labels.channel }} messages are failing to send, so their recipients miss codes and notices. Check first
+            the Business dashboard's SMS per minute or Emails per minute and Send latency p95, then sms-delivery's or
+            email-delivery's logs for the provider's error.
+          runbook_url: "#messagesfailing"
+
+  - name: redis
+    rules:
+      # With noeviction, a full Redis refuses every write, so no job can be queued. Every process of a service reports
+      # its Redis, so each is taken once; a Redis with no limit reports 0 and never matches.
+      - alert: RedisMemoryNearLimit
+        expr: |
+          max by (job, redis) (redis_memory_used_bytes)
+            / max by (job, redis) (redis_memory_max_bytes > 0) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}'s Redis {{ $labels.redis }} uses {{ $value | humanizePercentage }} of its memory limit"
+          description: >-
+            {{ $labels.job }}'s Redis {{ $labels.redis }} uses over 85% of its memory limit. Full, it refuses every
+            write, so no job can be queued. Check first the Queues dashboard for {{ $labels.job }}: Redis memory, then
+            Waiting and Delayed for the backlog filling it.
+          runbook_url: "#redismemorynearlimit"
+
+  - name: logs
+    rules:
+      # Above a floor, and above three times the same 10 minutes a day earlier, so a service that always logs errors at
+      # its usual rate doesn't alert. With nothing a day earlier, as for a new service, the floor alone decides.
+      - alert: ErrorLogSpike
+        expr: |
+          sum by (job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored)) > 20
+          and on (job)
+          sum by (job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored))
+            > 3 * (
+              sum by (job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored offset 1d))
+              or 0 * sum by (job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored))
+            )
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} logged {{ $value | printf \"%.0f\" }} error lines within the last 10 minutes, over three times as many as a day earlier"
+          description: >-
+            {{ $labels.job }} is logging error lines at over three times its rate of a day earlier. Check first the
+            Services dashboard's Error log lines per 10 minutes, then {{ $labels.job }}'s ERROR lines in OpenSearch
+            Dashboards: the most frequent message is usually the cause.
+          runbook_url: "#errorlogspike"
+
+  - name: opensearch
+    rules:
+      # Some primary shard has no copy: its index can't be fully searched or written to.
+      - alert: OpenSearchClusterRed
+        expr: max by (instance) (elasticsearch_cluster_health_status{color="red"}) == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "OpenSearch's cluster is red: an index has a shard with no copy, and can't be fully read or written"
+          description: >-
+            A primary shard of an OpenSearch index has no copy, so that index can't be fully read or written, and new
+            logs or traces may be lost. Check first the Telemetry pipeline dashboard's OpenSearch cluster status and
+            OpenSearch disk used, then OpenSearch's `_cluster/allocation/explain` for why the shard is unassigned.
+          runbook_url: "#opensearchclusterred"
+
+      # The exporter keeps answering while OpenSearch is down, so the scrape stays up; only its own check fails.
+      - alert: OpenSearchUnreachable
+        expr: max by (instance) (elasticsearch_scrape_success{collector="cluster-info"}) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The OpenSearch exporter ({{ $labels.instance }}) can't reach OpenSearch"
+          description: >-
+            The OpenSearch exporter can't reach OpenSearch: it is down or not answering, and logs and traces aren't
+            stored. Check first the OpenSearch container's state and logs, then the Telemetry pipeline dashboard's
+            OpenSearch JVM heap and OpenSearch disk used.
+          runbook_url: "#opensearchunreachable"
+
+      # Disk used as OpenSearch counts it, against the same cluster's own watermark. A watermark set in bytes has no
+      # ratio, so OpenSearch's default stands in for it.
+      - alert: OpenSearchDiskNearFloodStage
+        expr: |
+          max by (instance) (1 - elasticsearch_filesystem_data_available_bytes / elasticsearch_filesystem_data_size_bytes)
+            >= on (instance) (
+              max by (instance) (elasticsearch_clustersettings_allocation_watermark_high_ratio)
+              or 0 * max by (instance) (elasticsearch_filesystem_data_size_bytes) + 0.90
+            )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "OpenSearch's disk is {{ $value | humanizePercentage }} used, past its high watermark; at the flood stage its indices become read-only"
+          description: >-
+            OpenSearch's data disk is past its high watermark, and at the flood stage every index turns read-only. Check
+            first the Telemetry pipeline dashboard's OpenSearch disk used and Since housekeeping last succeeded:
+            housekeeping's size caps should be deleting the oldest indices. Then the host's free disk.
+          runbook_url: "#opensearchdisknearfloodstage"
+
+      # OpenSearch lifts the block by itself once the disk is back under the high watermark.
+      - alert: OpenSearchDiskFloodStage
+        expr: |
+          max by (instance) (1 - elasticsearch_filesystem_data_available_bytes / elasticsearch_filesystem_data_size_bytes)
+            >= on (instance) (
+              max by (instance) (elasticsearch_clustersettings_allocation_watermark_flood_stage_ratio)
+              or 0 * max by (instance) (elasticsearch_filesystem_data_size_bytes) + 0.95
+            )
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "OpenSearch's disk is {{ $value | humanizePercentage }} used, at its flood stage: its indices are read-only, and logs and traces are dropped"
+          description: >-
+            OpenSearch's data disk reached its flood stage: its indices are read-only, and new logs and traces are
+            dropped. Check first the Host dashboard's Free space and the Telemetry pipeline dashboard's Since
+            housekeeping last succeeded. OpenSearch lifts the block by itself once the disk is back under its high
+            watermark.
+          runbook_url: "#opensearchdiskfloodstage"
+
+      # Housekeeping reports only its successful passes, hourly. A stack that never reported never alerts.
+      - alert: OpenSearchHousekeepingFailing
+        expr: |
+          group by (job) (max_over_time(opensearch_housekeeping_last_success_timestamp_seconds[30d]))
+          unless group by (job) (max_over_time(opensearch_housekeeping_last_success_timestamp_seconds[1d]))
+        labels:
+          severity: warning
+        annotations:
+          summary: "OpenSearch housekeeping has reported no successful pass for over a day"
+          description: >-
+            OpenSearch housekeeping has reported no successful pass for over a day, so old indices aren't deleted and
+            the disk fills. Check first the Telemetry pipeline dashboard's Since housekeeping last succeeded, then the
+            housekeeping container's logs for the step that fails.
+          runbook_url: "#opensearchhousekeepingfailing"
+
+  # The transport answers 200 even when a handler throws, so these failures never reach HighErrorRate. Only server
+  # errors count: a handler declining a call with a 4xx is normal work. The count keeps one failure on a quiet action
+  # from alerting, and the share keeps a rare failure on a busy one from alerting.
+  - name: internal-calls
+    rules:
+      - alert: InternalCallsFailing
+        expr: |
+          sum by (job, action) (increase(transport_calls_total{outcome="server_error"}[15m] anchored)) > 3
+          and on (job, action)
+          (
+            sum by (job, action) (increase(transport_calls_total{outcome="server_error"}[15m] anchored))
+            / sum by (job, action) (increase(transport_calls_total[15m] anchored))
+          ) > 0.05
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | printf \"%.0f\" }} calls to {{ $labels.action }} failed with a server error within the last 15 minutes"
+          description: >-
+            Calls to {{ $labels.job }}'s {{ $labels.action }} keep failing with a server error. The transport answers
+            200 anyway, so HighErrorRate can't see them. Check first the Services dashboard's Failed internal calls for
+            {{ $labels.job }}, then its error log lines and the failing call's trace in Jaeger.
+          runbook_url: "#internalcallsfailing"
+
+  # One sample per backup, twice a day, so the newest is read from the whole retention window.
+  - name: backups
+    rules:
+      - alert: DatabaseBackupOverdue
+        expr: time() - max by (job) (last_over_time(db_backup_last_success_timestamp_seconds[30d])) > 26 * 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} last completed a backup {{ $value | humanizeDuration }} ago"
+          description: >-
+            {{ $labels.job }} hasn't completed a database backup for over 26 hours, so a restore would lose more than a
+            day. Check first the {{ $labels.job }} container's logs for the step that failed (the dump, encryption,
+            upload or retention), then the host's free disk.
+          runbook_url: "#databasebackupoverdue"
+
+  # A consumer never retries a failed event: each dead letter waits for someone to replay it, and a dropped one is
+  # gone, so one is enough. Anchored, so a single event reads as exactly 1.
+  - name: kafka-events
+    rules:
+      - alert: KafkaEventsDeadLettered
+        expr: sum by (job, action) (increase(transport_events_consumed_total{outcome="dead_lettered"}[15m] anchored)) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | printf \"%.0f\" }} {{ $labels.action }} events failed and were kept in its dead-letter topic within the last 15 minutes"
+          description: >-
+            {{ $labels.job }}'s handler failed on {{ $labels.action }} events, which wait in its dead-letter topic to be
+            replayed. Check first the error log lines of {{ $labels.job }} for {{ $labels.action }}, then list the dead
+            letters with the Kafka container's dead-letters.sh and replay them once the cause is fixed.
+          runbook_url: "#kafkaeventsdeadlettered"
+
+      - alert: KafkaEventsLost
+        expr: sum by (job, action) (increase(transport_events_consumed_total{outcome="dropped"}[15m] anchored)) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | printf \"%.0f\" }} {{ $labels.action }} events failed and were lost within the last 15 minutes"
+          description: >-
+            {{ $labels.job }}'s handler failed on {{ $labels.action }} events, and they couldn't be kept in a dead-letter
+            topic, so they are lost. Check first the error log lines of {{ $labels.job }} for why the dead-letter write
+            failed, usually a missing topic in Kafka's client list.
+          runbook_url: "#kafkaeventslost"
+
+  - name: schedulers
+    rules:
+      # BullMQ moves a scheduler's next run forward only when a worker takes its job. A scheduler removed under a running
+      # process keeps its last next run, so it reads as overdue too; one a release drops goes with the restart.
+      - alert: ScheduledJobOverdue
+        expr: |
+          time() - max by (job, queue, scheduler, job_name) (bullmq_job_scheduler_next_run_timestamp_seconds) > 900
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }}: scheduler {{ $labels.scheduler }} on queue {{ $labels.queue }} is {{ $value | humanizeDuration }} past its next run"
+          description: >-
+            {{ $labels.job }}'s scheduler {{ $labels.scheduler }} on queue {{ $labels.queue }} is over 15 minutes past
+            its next run: no worker took its job, or the scheduler was removed from Redis while the service ran. Check
+            first {{ $labels.job }}'s logs for its worker and its Redis connection, then the Queues dashboard for queue
+            {{ $labels.queue }}: on a one-at-a-time queue a long job holds the others back.
+          runbook_url: "#scheduledjoboverdue"
+
+      # Each value is a run's end time, read over the whole retention: a restart empties the process's memory, and the
+      # old process's last values still count. The latest failure alerts unless a completed run is at least as new, and
+      # only while the scheduler is still reported, so one a release drops stops with the restart.
+      - alert: ScheduledJobFailed
+        expr: |
+          max by (job, queue, scheduler, job_name) (last_over_time(bullmq_job_scheduler_last_run_timestamp_seconds{outcome="failed"}[30d]))
+          unless
+          (
+            max by (job, queue, scheduler, job_name) (last_over_time(bullmq_job_scheduler_last_run_timestamp_seconds{outcome="completed"}[30d]))
+            >= max by (job, queue, scheduler, job_name) (last_over_time(bullmq_job_scheduler_last_run_timestamp_seconds{outcome="failed"}[30d]))
+          )
+          and on (job, queue, scheduler) bullmq_job_scheduler_next_run_timestamp_seconds
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: the latest run of scheduler {{ $labels.scheduler }} on queue {{ $labels.queue }} failed, at {{ $value | humanizeTimestamp }}"
+          description: >-
+            {{ $labels.job }}'s scheduler {{ $labels.scheduler }} on queue {{ $labels.queue }} ran its {{
+            $labels.job_name }} job, and the run failed after all its attempts; no later run has completed. Check first
+            {{ $labels.job }}'s error log lines in OpenSearch Dashboards for {{ $labels.job_name }}, then whether the work
+            that run should have done needs doing by hand before its next run.
+          runbook_url: "#scheduledjobfailed"
