@@ -128,7 +128,7 @@ templates:
 
 route:
   receiver: email
-  group_by: [alertname, job]
+  group_by: [product, alertname, job]
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h
@@ -142,7 +142,7 @@ route:
     # minute later, be in place to inhibit them. Its child only picks the receiver, keeping this grouping and wait.
     - matchers: ['alertname="ServiceSilent"']
       receiver: email
-      group_by: [alertname]
+      group_by: [product, alertname]
       group_wait: 2m
       routes:
         - matchers: ['severity="critical"']
@@ -151,13 +151,14 @@ route:
       receiver: ${CRITICAL_RECEIVER}
 
 # Every service's metrics pass through the Collector, so while it is down their silence is its outage, not theirs.
+# This holds for every product the stack receives, so this inhibit matches across products.
 inhibit_rules:
   - source_matchers: ['alertname="ScrapeTargetDown"', 'job="otel-collector"']
     target_matchers: ['alertname="ServiceSilent"']
   # A scraped host that is down also stops sending node metrics; its scrape alert already says so.
   - source_matchers: ['alertname="ScrapeTargetDown"']
     target_matchers: ['alertname="HostSilent"']
-    equal: [instance]
+    equal: [product, instance]
 
 receivers:
   - name: email

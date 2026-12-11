@@ -20,8 +20,8 @@ groups:
       # Any service seen in the last day that went quiet, without naming services.
       - alert: ServiceSilent
         expr: |
-          group by (job) (max_over_time(nodejs_eventloop_utilization_ratio[1d]))
-          unless group by (job) (max_over_time(nodejs_eventloop_utilization_ratio[5m]))
+          group by (product, job) (max_over_time(nodejs_eventloop_utilization_ratio[1d]))
+          unless group by (product, job) (max_over_time(nodejs_eventloop_utilization_ratio[5m]))
         for: 1m
         labels:
           severity: critical
@@ -53,10 +53,10 @@ groups:
       - alert: HighErrorRate
         expr: |
           (
-            sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
-            / sum by (job) (rate(http_server_request_duration_seconds_count[5m]))
+            sum by (product, job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+            / sum by (product, job) (rate(http_server_request_duration_seconds_count[5m]))
           ) > 0.05
-          and on (job) sum by (job) (rate(http_server_request_duration_seconds_count[5m])) > 0.1
+          and on (product, job) sum by (product, job) (rate(http_server_request_duration_seconds_count[5m])) > 0.1
         for: 10m
         labels:
           severity: warning
@@ -70,8 +70,8 @@ groups:
 
       - alert: HighLatency
         expr: |
-          histogram_quantile(0.99, sum by (job, le) (rate(http_server_request_duration_seconds_bucket[5m]))) > 2
-          and on (job) sum by (job) (rate(http_server_request_duration_seconds_count[5m])) > 0.1
+          histogram_quantile(0.99, sum by (product, job, le) (rate(http_server_request_duration_seconds_bucket[5m]))) > 2
+          and on (product, job) sum by (product, job) (rate(http_server_request_duration_seconds_count[5m])) > 0.1
         for: 10m
         labels:
           severity: warning
@@ -85,7 +85,7 @@ groups:
           runbook_url: "#highlatency"
 
       - alert: EventLoopBlocked
-        expr: max by (job) (nodejs_eventloop_delay_p99_seconds) > 0.5
+        expr: max by (product, job) (nodejs_eventloop_delay_p99_seconds) > 0.5
         for: 10m
         labels:
           severity: warning
@@ -101,7 +101,7 @@ groups:
     rules:
       - alert: HostDiskFull
         expr: |
-          min by (instance) (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.15
+          min by (product, instance) (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.15
         for: 10m
         labels:
           severity: critical
@@ -114,7 +114,7 @@ groups:
           runbook_url: "#hostdiskfull"
 
       - alert: HostMemoryHigh
-        expr: max by (instance) (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.9
+        expr: max by (product, instance) (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.9
         for: 15m
         labels:
           severity: warning
@@ -128,8 +128,8 @@ groups:
 
       - alert: HostCpuHigh
         expr: |
-          sum by (instance) (rate(node_cpu_seconds_total{mode!="idle"}[5m]))
-          / sum by (instance) (rate(node_cpu_seconds_total[5m])) > 0.9
+          sum by (product, instance) (rate(node_cpu_seconds_total{mode!="idle"}[5m]))
+          / sum by (product, instance) (rate(node_cpu_seconds_total[5m])) > 0.9
         for: 15m
         labels:
           severity: warning
@@ -145,8 +145,8 @@ groups:
       # it, its agent or the path to this stack is down. A scraped host also raises ScrapeTargetDown, which inhibits it.
       - alert: HostSilent
         expr: |
-          group by (instance) (max_over_time(node_boot_time_seconds{job="node"}[1d]))
-          unless group by (instance) (max_over_time(node_boot_time_seconds{job="node"}[5m]))
+          group by (product, instance) (max_over_time(node_boot_time_seconds{job="node"}[1d]))
+          unless group by (product, instance) (max_over_time(node_boot_time_seconds{job="node"}[5m]))
         for: 1m
         labels:
           severity: critical
@@ -159,7 +159,7 @@ groups:
           runbook_url: "#hostsilent"
 
       - alert: ContainerRestarting
-        expr: max by (name) (changes(container_start_time_seconds{name!=""}[30m])) > 2
+        expr: max by (product, name) (changes(container_start_time_seconds{name!=""}[30m])) > 2
         labels:
           severity: warning
         annotations:
@@ -178,13 +178,13 @@ groups:
       # store writes in the background after its exporter reports success, so its failures have their own counter.
       - alert: TelemetryExportFailing
         expr: |
-          sum by (job, exporter) (rate({__name__=~"otelcol_exporter_send_failed_spans(_total)?"}[5m])) > 0
-          or sum by (job, exporter) (rate({__name__=~"otelcol_exporter_send_failed_metric_points(_total)?"}[5m])) > 0
-          or sum by (job, exporter) (rate({__name__=~"otelcol_exporter_send_failed_log_records(_total)?"}[5m])) > 0
-          or sum by (job, exporter) (rate({__name__=~"otelcol_exporter_enqueue_failed_spans(_total)?"}[5m])) > 0
-          or sum by (job, exporter) (rate({__name__=~"otelcol_exporter_enqueue_failed_metric_points(_total)?"}[5m])) > 0
-          or sum by (job, exporter) (rate({__name__=~"otelcol_exporter_enqueue_failed_log_records(_total)?"}[5m])) > 0
-          or label_replace(sum by (job) (rate({__name__=~"jaeger_storage_bulk_index_errors(_total)?"}[5m])), "exporter", "jaeger_storage_exporter", "", "") > 0
+          sum by (product, job, exporter) (rate({__name__=~"otelcol_exporter_send_failed_spans(_total)?"}[5m])) > 0
+          or sum by (product, job, exporter) (rate({__name__=~"otelcol_exporter_send_failed_metric_points(_total)?"}[5m])) > 0
+          or sum by (product, job, exporter) (rate({__name__=~"otelcol_exporter_send_failed_log_records(_total)?"}[5m])) > 0
+          or sum by (product, job, exporter) (rate({__name__=~"otelcol_exporter_enqueue_failed_spans(_total)?"}[5m])) > 0
+          or sum by (product, job, exporter) (rate({__name__=~"otelcol_exporter_enqueue_failed_metric_points(_total)?"}[5m])) > 0
+          or sum by (product, job, exporter) (rate({__name__=~"otelcol_exporter_enqueue_failed_log_records(_total)?"}[5m])) > 0
+          or label_replace(sum by (product, job) (rate({__name__=~"jaeger_storage_bulk_index_errors(_total)?"}[5m])), "exporter", "jaeger_storage_exporter", "", "") > 0
         for: 10m
         labels:
           severity: warning
@@ -200,9 +200,9 @@ groups:
       # Raised by the memory limiter; the senders drop what is refused.
       - alert: TelemetryRefused
         expr: |
-          sum by (job, receiver) (rate({__name__=~"otelcol_receiver_refused_spans(_total)?"}[5m])) > 0
-          or sum by (job, receiver) (rate({__name__=~"otelcol_receiver_refused_metric_points(_total)?"}[5m])) > 0
-          or sum by (job, receiver) (rate({__name__=~"otelcol_receiver_refused_log_records(_total)?"}[5m])) > 0
+          sum by (product, job, receiver) (rate({__name__=~"otelcol_receiver_refused_spans(_total)?"}[5m])) > 0
+          or sum by (product, job, receiver) (rate({__name__=~"otelcol_receiver_refused_metric_points(_total)?"}[5m])) > 0
+          or sum by (product, job, receiver) (rate({__name__=~"otelcol_receiver_refused_log_records(_total)?"}[5m])) > 0
         for: 10m
         labels:
           severity: warning
@@ -221,7 +221,7 @@ groups:
       # business and under logs are anchored: the counter's rise within the window, never extrapolated, so a new series (its start
       # zero and one push) reads as the failures it holds, and the threshold means exactly that many.
       - alert: QueueJobsFailing
-        expr: sum by (job, queue) (increase(bullmq_jobs_processed_total{outcome="failed"}[1h] anchored)) > 2
+        expr: sum by (product, job, queue) (increase(bullmq_jobs_processed_total{outcome="failed"}[1h] anchored)) > 2
         labels:
           severity: warning
         annotations:
@@ -235,10 +235,10 @@ groups:
       # Several processes of one service report the same queue, so each state is taken once.
       - alert: QueueBacklogGrowing
         expr: |
-          min_over_time((sum by (job, queue) (max by (job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"})))[30m:1m]) > 0
+          min_over_time((sum by (product, job, queue) (max by (product, job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"})))[30m:1m]) > 0
           and
-          sum by (job, queue) (max by (job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"}))
-            > sum by (job, queue) (max by (job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"} offset 30m))
+          sum by (product, job, queue) (max by (product, job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"}))
+            > sum by (product, job, queue) (max by (product, job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"} offset 30m))
         for: 30m
         labels:
           severity: warning
@@ -254,9 +254,9 @@ groups:
       # A queue that never finished a job has no counter at all, which counts as none finished.
       - alert: QueueStuck
         expr: |
-          max by (job, queue) (bullmq_queue_jobs{state="waiting"}) > 0
-          and on (job, queue) max by (job, queue) (bullmq_queue_jobs{state="active"}) == 0
-          unless on (job, queue) sum by (job, queue) (increase(bullmq_jobs_processed_total[15m])) > 0
+          max by (product, job, queue) (bullmq_queue_jobs{state="waiting"}) > 0
+          and on (product, job, queue) max by (product, job, queue) (bullmq_queue_jobs{state="active"}) == 0
+          unless on (product, job, queue) sum by (product, job, queue) (increase(bullmq_jobs_processed_total[15m])) > 0
         for: 15m
         labels:
           severity: critical
@@ -272,7 +272,7 @@ groups:
     rules:
       # The exporter keeps answering while the broker is down, so the scrape stays up; only its broker count drops.
       - alert: KafkaUnavailable
-        expr: max(kafka_brokers) < 1
+        expr: max by (product) (kafka_brokers) < 1
         for: 5m
         labels:
           severity: critical
@@ -286,10 +286,10 @@ groups:
 
       - alert: KafkaConsumerLagGrowing
         expr: |
-          min_over_time((sum by (consumergroup, topic) (kafka_consumergroup_lag_sum))[30m:1m]) > 0
+          min_over_time((sum by (product, consumergroup, topic) (kafka_consumergroup_lag_sum))[30m:1m]) > 0
           and
-          sum by (consumergroup, topic) (kafka_consumergroup_lag_sum)
-            > sum by (consumergroup, topic) (kafka_consumergroup_lag_sum offset 30m)
+          sum by (product, consumergroup, topic) (kafka_consumergroup_lag_sum)
+            > sum by (product, consumergroup, topic) (kafka_consumergroup_lag_sum offset 30m)
         for: 30m
         labels:
           severity: warning
@@ -305,7 +305,7 @@ groups:
     rules:
       # A stopped database, or one the exporter can no longer sign in to; a stopped exporter is ScrapeTargetDown.
       - alert: PostgresDown
-        expr: max by (service) (pg_up{job="postgres"}) == 0
+        expr: max by (product, service) (pg_up{job="postgres"}) == 0
         for: 5m
         labels:
           severity: critical
@@ -320,8 +320,8 @@ groups:
       # max_connections is per server, so every database and state of a service's server counts against it.
       - alert: PostgresConnectionsNearLimit
         expr: |
-          sum by (service) (pg_stat_activity_count{job="postgres"})
-            / max by (service) (pg_settings_max_connections{job="postgres"}) > 0.8
+          sum by (product, service) (pg_stat_activity_count{job="postgres"})
+            / max by (product, service) (pg_settings_max_connections{job="postgres"}) > 0.8
         for: 10m
         labels:
           severity: warning
@@ -337,12 +337,12 @@ groups:
       - alert: PostgresDatabaseGrowingFast
         expr: |
           (
-            max by (service, datname) (pg_database_size_bytes{job="postgres"})
-              - max by (service, datname) (pg_database_size_bytes{job="postgres"} offset 6h)
+            max by (product, service, datname) (pg_database_size_bytes{job="postgres"})
+              - max by (product, service, datname) (pg_database_size_bytes{job="postgres"} offset 6h)
           ) > 500e6
           and
-          max by (service, datname) (pg_database_size_bytes{job="postgres"})
-            / max by (service, datname) (pg_database_size_bytes{job="postgres"} offset 6h) > 1.2
+          max by (product, service, datname) (pg_database_size_bytes{job="postgres"})
+            / max by (product, service, datname) (pg_database_size_bytes{job="postgres"} offset 6h) > 1.2
         for: 30m
         labels:
           severity: warning
@@ -359,7 +359,7 @@ groups:
     rules:
       # Declines are the customer's card; only errors mean the gateway itself is failing.
       - alert: ChargeGatewayErrors
-        expr: sum(increase(billing_charges_total{outcome="error"}[15m] anchored)) > 3
+        expr: sum by (product) (increase(billing_charges_total{outcome="error"}[15m] anchored)) > 3
         labels:
           severity: warning
         annotations:
@@ -372,7 +372,7 @@ groups:
 
       # Reconciliation runs every few minutes and may defer a charge a few rounds; two hours means it is stuck.
       - alert: ChargesUnsettled
-        expr: max by (status) (billing_charges_unsettled_oldest_age_seconds) > 7200
+        expr: max by (product, status) (billing_charges_unsettled_oldest_age_seconds) > 7200
         for: 10m
         labels:
           severity: warning
@@ -385,7 +385,7 @@ groups:
           runbook_url: "#chargesunsettled"
 
       - alert: CarrierOperationsFailing
-        expr: sum by (provider, operation) (increase(sim_provider_operations_total{outcome="failure"}[30m] anchored)) > 3
+        expr: sum by (product, provider, operation) (increase(sim_provider_operations_total{outcome="failure"}[30m] anchored)) > 3
         labels:
           severity: warning
         annotations:
@@ -398,9 +398,9 @@ groups:
 
       - alert: MessagesFailing
         expr: |
-          label_replace(sum(increase(sms_messages_total{outcome="failed"}[15m] anchored)) > 3, "channel", "SMS", "", "")
+          label_replace(sum by (product) (increase(sms_messages_total{outcome="failed"}[15m] anchored)) > 3, "channel", "SMS", "", "")
           or
-          label_replace(sum(increase(email_messages_total{outcome="failed"}[15m] anchored)) > 3, "channel", "email", "", "")
+          label_replace(sum by (product) (increase(email_messages_total{outcome="failed"}[15m] anchored)) > 3, "channel", "email", "", "")
         labels:
           severity: warning
         annotations:
@@ -417,8 +417,8 @@ groups:
       # its Redis, so each is taken once; a Redis with no limit reports 0 and never matches.
       - alert: RedisMemoryNearLimit
         expr: |
-          max by (job, redis) (redis_memory_used_bytes)
-            / max by (job, redis) (redis_memory_max_bytes > 0) > 0.85
+          max by (product, job, redis) (redis_memory_used_bytes)
+            / max by (product, job, redis) (redis_memory_max_bytes > 0) > 0.85
         for: 5m
         labels:
           severity: warning
@@ -436,12 +436,12 @@ groups:
       # its usual rate doesn't alert. With nothing a day earlier, as for a new service, the floor alone decides.
       - alert: ErrorLogSpike
         expr: |
-          sum by (job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored)) > 20
-          and on (job)
-          sum by (job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored))
+          sum by (product, job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored)) > 20
+          and on (product, job)
+          sum by (product, job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored))
             > 3 * (
-              sum by (job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored offset 1d))
-              or 0 * sum by (job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored))
+              sum by (product, job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored offset 1d))
+              or 0 * sum by (product, job) (increase(log_records_total{log_severity=~"ERROR|FATAL"}[10m] anchored))
             )
         labels:
           severity: warning
@@ -457,7 +457,7 @@ groups:
     rules:
       # Some primary shard has no copy: its index can't be fully searched or written to.
       - alert: OpenSearchClusterRed
-        expr: max by (instance) (elasticsearch_cluster_health_status{color="red"}) == 1
+        expr: max by (product, instance) (elasticsearch_cluster_health_status{color="red"}) == 1
         for: 5m
         labels:
           severity: critical
@@ -471,7 +471,7 @@ groups:
 
       # The exporter keeps answering while OpenSearch is down, so the scrape stays up; only its own check fails.
       - alert: OpenSearchUnreachable
-        expr: max by (instance) (elasticsearch_scrape_success{collector="cluster-info"}) == 0
+        expr: max by (product, instance) (elasticsearch_scrape_success{collector="cluster-info"}) == 0
         for: 5m
         labels:
           severity: critical
@@ -487,10 +487,10 @@ groups:
       # ratio, so OpenSearch's default stands in for it.
       - alert: OpenSearchDiskNearFloodStage
         expr: |
-          max by (instance) (1 - elasticsearch_filesystem_data_available_bytes / elasticsearch_filesystem_data_size_bytes)
-            >= on (instance) (
-              max by (instance) (elasticsearch_clustersettings_allocation_watermark_high_ratio)
-              or 0 * max by (instance) (elasticsearch_filesystem_data_size_bytes) + 0.90
+          max by (product, instance) (1 - elasticsearch_filesystem_data_available_bytes / elasticsearch_filesystem_data_size_bytes)
+            >= on (product, instance) (
+              max by (product, instance) (elasticsearch_clustersettings_allocation_watermark_high_ratio)
+              or 0 * max by (product, instance) (elasticsearch_filesystem_data_size_bytes) + 0.90
             )
         for: 10m
         labels:
@@ -506,10 +506,10 @@ groups:
       # OpenSearch lifts the block by itself once the disk is back under the high watermark.
       - alert: OpenSearchDiskFloodStage
         expr: |
-          max by (instance) (1 - elasticsearch_filesystem_data_available_bytes / elasticsearch_filesystem_data_size_bytes)
-            >= on (instance) (
-              max by (instance) (elasticsearch_clustersettings_allocation_watermark_flood_stage_ratio)
-              or 0 * max by (instance) (elasticsearch_filesystem_data_size_bytes) + 0.95
+          max by (product, instance) (1 - elasticsearch_filesystem_data_available_bytes / elasticsearch_filesystem_data_size_bytes)
+            >= on (product, instance) (
+              max by (product, instance) (elasticsearch_clustersettings_allocation_watermark_flood_stage_ratio)
+              or 0 * max by (product, instance) (elasticsearch_filesystem_data_size_bytes) + 0.95
             )
         for: 2m
         labels:
@@ -526,8 +526,8 @@ groups:
       # Housekeeping reports only its successful passes, hourly. A stack that never reported never alerts.
       - alert: OpenSearchHousekeepingFailing
         expr: |
-          group by (job) (max_over_time(opensearch_housekeeping_last_success_timestamp_seconds[30d]))
-          unless group by (job) (max_over_time(opensearch_housekeeping_last_success_timestamp_seconds[1d]))
+          group by (product, job) (max_over_time(opensearch_housekeeping_last_success_timestamp_seconds[30d]))
+          unless group by (product, job) (max_over_time(opensearch_housekeeping_last_success_timestamp_seconds[1d]))
         labels:
           severity: warning
         annotations:
@@ -545,11 +545,11 @@ groups:
     rules:
       - alert: InternalCallsFailing
         expr: |
-          sum by (job, action) (increase(transport_calls_total{outcome="server_error"}[15m] anchored)) > 3
-          and on (job, action)
+          sum by (product, job, action) (increase(transport_calls_total{outcome="server_error"}[15m] anchored)) > 3
+          and on (product, job, action)
           (
-            sum by (job, action) (increase(transport_calls_total{outcome="server_error"}[15m] anchored))
-            / sum by (job, action) (increase(transport_calls_total[15m] anchored))
+            sum by (product, job, action) (increase(transport_calls_total{outcome="server_error"}[15m] anchored))
+            / sum by (product, job, action) (increase(transport_calls_total[15m] anchored))
           ) > 0.05
         labels:
           severity: warning
@@ -565,7 +565,7 @@ groups:
   - name: backups
     rules:
       - alert: DatabaseBackupOverdue
-        expr: time() - max by (job) (last_over_time(db_backup_last_success_timestamp_seconds[30d])) > 26 * 3600
+        expr: time() - max by (product, job) (last_over_time(db_backup_last_success_timestamp_seconds[30d])) > 26 * 3600
         labels:
           severity: warning
         annotations:
@@ -581,7 +581,7 @@ groups:
   - name: kafka-events
     rules:
       - alert: KafkaEventsDeadLettered
-        expr: sum by (job, action) (increase(transport_events_consumed_total{outcome="dead_lettered"}[15m] anchored)) > 0
+        expr: sum by (product, job, action) (increase(transport_events_consumed_total{outcome="dead_lettered"}[15m] anchored)) > 0
         labels:
           severity: warning
         annotations:
@@ -593,7 +593,7 @@ groups:
           runbook_url: "#kafkaeventsdeadlettered"
 
       - alert: KafkaEventsLost
-        expr: sum by (job, action) (increase(transport_events_consumed_total{outcome="dropped"}[15m] anchored)) > 0
+        expr: sum by (product, job, action) (increase(transport_events_consumed_total{outcome="dropped"}[15m] anchored)) > 0
         labels:
           severity: critical
         annotations:
@@ -610,7 +610,7 @@ groups:
       # process keeps its last next run, so it reads as overdue too; one a release drops goes with the restart.
       - alert: ScheduledJobOverdue
         expr: |
-          time() - max by (job, queue, scheduler, job_name) (bullmq_job_scheduler_next_run_timestamp_seconds) > 900
+          time() - max by (product, job, queue, scheduler, job_name) (bullmq_job_scheduler_next_run_timestamp_seconds) > 900
         for: 5m
         labels:
           severity: critical
@@ -628,13 +628,13 @@ groups:
       # only while the scheduler is still reported, so one a release drops stops with the restart.
       - alert: ScheduledJobFailed
         expr: |
-          max by (job, queue, scheduler, job_name) (last_over_time(bullmq_job_scheduler_last_run_timestamp_seconds{outcome="failed"}[30d]))
+          max by (product, job, queue, scheduler, job_name) (last_over_time(bullmq_job_scheduler_last_run_timestamp_seconds{outcome="failed"}[30d]))
           unless
           (
-            max by (job, queue, scheduler, job_name) (last_over_time(bullmq_job_scheduler_last_run_timestamp_seconds{outcome="completed"}[30d]))
-            >= max by (job, queue, scheduler, job_name) (last_over_time(bullmq_job_scheduler_last_run_timestamp_seconds{outcome="failed"}[30d]))
+            max by (product, job, queue, scheduler, job_name) (last_over_time(bullmq_job_scheduler_last_run_timestamp_seconds{outcome="completed"}[30d]))
+            >= max by (product, job, queue, scheduler, job_name) (last_over_time(bullmq_job_scheduler_last_run_timestamp_seconds{outcome="failed"}[30d]))
           )
-          and on (job, queue, scheduler) bullmq_job_scheduler_next_run_timestamp_seconds
+          and on (product, job, queue, scheduler) bullmq_job_scheduler_next_run_timestamp_seconds
         for: 15m
         labels:
           severity: warning

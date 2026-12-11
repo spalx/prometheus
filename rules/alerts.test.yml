@@ -1578,3 +1578,95 @@ tests:
       - eval_time: 40m
         alertname: ScheduledJobFailed
         exp_alerts: []
+
+  - name: two products' hosts with the same name go silent as two alerts, each naming its product
+    interval: 1m
+    input_series:
+      - series: 'node_boot_time_seconds{job="node", product="alpha", instance="prod"}'
+        values: '100x30 _x10'
+      - series: 'node_boot_time_seconds{job="node", product="beta", instance="prod"}'
+        values: '100x30 _x10'
+      - series: 'node_boot_time_seconds{job="node", product="gamma", instance="prod"}'
+        values: '100x40'
+    alert_rule_test:
+      - eval_time: 37m
+        alertname: HostSilent
+        exp_alerts:
+          - exp_labels: {severity: critical, product: alpha, instance: prod}
+            exp_annotations:
+              summary: "prod has sent no host metrics for 5 minutes"
+              description: >-
+                A host that sent its host metrics in the last day has sent none for 5 minutes: the server, its agent or
+                the path to this stack is down. Check first whether the server answers, then its agent's containers and
+                logs; a 401 there means its token no longer matches.
+              runbook_url: "#hostsilent"
+          - exp_labels: {severity: critical, product: beta, instance: prod}
+            exp_annotations:
+              summary: "prod has sent no host metrics for 5 minutes"
+              description: >-
+                A host that sent its host metrics in the last day has sent none for 5 minutes: the server, its agent or
+                the path to this stack is down. Check first whether the server answers, then its agent's containers and
+                logs; a 401 there means its token no longer matches.
+              runbook_url: "#hostsilent"
+
+  - name: one product's errors don't add into another product's service of the same name
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="api-gateway", product="alpha", http_response_status_code="200"}'
+        values: '0+270x20'
+      - series: 'http_server_request_duration_seconds_count{job="api-gateway", product="alpha", http_response_status_code="500"}'
+        values: '0+30x20'
+      - series: 'http_server_request_duration_seconds_count{job="api-gateway", product="beta", http_response_status_code="200"}'
+        values: '0+300x20'
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning, product: alpha, job: api-gateway}
+            exp_annotations:
+              summary: "api-gateway answers 10% of requests with a 5xx"
+              description: >-
+                Over 5% of api-gateway's HTTP responses have been 5xx for 10 minutes. Check first the Services dashboard
+                for api-gateway: 5xx responses by endpoint shows which route fails. Then its error log lines in
+                OpenSearch Dashboards, and a failing request's trace in Jaeger.
+              runbook_url: "#higherrorrate"
+
+  - name: two products' failing queues of the same name alert separately
+    interval: 1m
+    input_series:
+      - series: 'bullmq_jobs_processed_total{job="api-gateway",product="alpha",queue="crm-hub-sync",job_name="sync",outcome="failed"}'
+        values: '0 1 1 2 2 3 3 3 3 3'
+      - series: 'bullmq_jobs_processed_total{job="api-gateway",product="beta",queue="crm-hub-sync",job_name="sync",outcome="failed"}'
+        values: '0 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: QueueJobsFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, product: alpha, job: api-gateway, queue: crm-hub-sync}
+            exp_annotations:
+              summary: "api-gateway: 3 jobs in queue crm-hub-sync failed their last attempt within the last hour"
+              description: >-
+                Jobs in api-gateway's queue crm-hub-sync are failing even after their retries. Check first the Queues
+                dashboard for api-gateway: Failed and retried per minute shows when it started. Then api-gateway's error
+                log lines in OpenSearch Dashboards for the reason.
+              runbook_url: "#queuejobsfailing"
+
+  - name: gateway errors count per product
+    interval: 1m
+    input_series:
+      - series: 'billing_charges_total{job="billing",product="alpha",outcome="error",decline_kind="none"}'
+        values: '0 1 2 2 2 2 2 2 2 2'
+      - series: 'billing_charges_total{job="billing",product="beta",outcome="error",decline_kind="none"}'
+        values: '0 1 2 3 4 4 4 4 4 4'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ChargeGatewayErrors
+        exp_alerts:
+          - exp_labels: {severity: warning, product: beta}
+            exp_annotations:
+              summary: "4 charges ended in a payment gateway error within the last 15 minutes"
+              description: >-
+                Charges are ending in a payment gateway error, not a card decline: the gateway is down, unreachable or
+                rejecting the requests. Check first the Business dashboard's Charges per minute (its error line) and
+                Gateway latency p95, then billing's error log lines in OpenSearch Dashboards for the gateway's response.
+              runbook_url: "#chargegatewayerrors"
