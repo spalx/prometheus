@@ -38,9 +38,6 @@ Prometheus (pinned) with node-exporter and cAdvisor, for service, host and conta
   a target recovers so the services catch up while still inhibited.
 - **Queues:** `QueueJobsFailing`, `QueueBacklogGrowing` and `QueueStuck` read the BullMQ metrics
   `@spalx/telemetry-pkg` reports (`bullmq_queue_jobs`, `bullmq_jobs_processed_total`), with no service named.
-- **Business:** `ChargeGatewayErrors`, `ChargesUnsettled`, `CarrierOperationsFailing` and `MessagesFailing` read the
-  `billing_charges_*`, `sim_provider_operations_total`, `sms_messages_total` and `email_messages_total` metrics the
-  billing, sim-provider-api, sms-delivery and email-delivery services report. A stack without them never fires them.
 - **Logs:** `ErrorLogSpike` reads `log_records_total`, which an OpenTelemetry Collector counts from the services'
   log records by `log_severity`. It fires when a service logs over 20 ERROR and FATAL lines within 10 minutes, and
   over three times as many as in the same 10 minutes a day earlier. With nothing a day earlier, the floor alone
@@ -65,7 +62,10 @@ Prometheus (pinned) with node-exporter and cAdvisor, for service, host and conta
   it never fires. In a stack without OpenSearch, remove the job from `prometheus.yml`, or `ScrapeTargetDown` fires
   for it.
 - **A stack's own scrape jobs** go in `/etc/prometheus/scrape.d/*.yml`, which `scrape_config_files` reads: mount
-  a directory there. Without one, no extra job runs. `PostgresDown`, `PostgresConnectionsNearLimit` and
+  a directory there. Without one, no extra job runs.
+- **A stack's own alert rules,** such as those on its business metrics, go in `/etc/prometheus/rules.d/*.yml`, which
+  `rule_files` reads besides `rules/alerts.yml`: mount a directory there. Without one, only the rules here load. Keep
+  their promtool tests outside that directory, or Prometheus loads them as rules. `PostgresDown`, `PostgresConnectionsNearLimit` and
   `PostgresDatabaseGrowingFast` read a job `postgres` of Postgres exporters labelled with `service`.
 - **Heartbeat:** an always-firing `Watchdog` alert is never emailed. With `ALERTMANAGER_HEARTBEAT_URL` and
   `ALERTMANAGER_HEARTBEAT_TOKEN` set, Alertmanager posts it to that URL every minute with the token as a bearer

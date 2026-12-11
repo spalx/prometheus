@@ -7,7 +7,7 @@ tests:
   - name: a service that stops reporting is silent; one that keeps reporting is not
     interval: 1m
     input_series:
-      - series: 'nodejs_eventloop_utilization_ratio{job="billing"}'
+      - series: 'nodejs_eventloop_utilization_ratio{job="payments"}'
         values: '0.1x30 _x10'
       - series: 'nodejs_eventloop_utilization_ratio{job="iam"}'
         values: '0.1x40'
@@ -15,11 +15,11 @@ tests:
       - eval_time: 40m
         alertname: ServiceSilent
         exp_alerts:
-          - exp_labels: {severity: critical, job: billing}
+          - exp_labels: {severity: critical, job: payments}
             exp_annotations:
-              summary: "billing has sent no metrics for 5 minutes"
+              summary: "payments has sent no metrics for 5 minutes"
               description: >-
-                billing reported metrics in the last day and has sent none for 5 minutes: it stopped, keeps restarting,
+                payments reported metrics in the last day and has sent none for 5 minutes: it stopped, keeps restarting,
                 or can't reach the OpenTelemetry Collector. Check first whether its container is running and what its
                 last log lines say. If every service went silent at once, check the Collector (Telemetry pipeline
                 dashboard, Up panel).
@@ -69,33 +69,33 @@ tests:
   - name: a sustained 10% error rate fires, while a quiet service with one 500 does not
     interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_count{job="api-gateway", http_response_status_code="200"}'
+      - series: 'http_server_request_duration_seconds_count{job="orders-service", http_response_status_code="200"}'
         values: '0+270x20'
-      - series: 'http_server_request_duration_seconds_count{job="api-gateway", http_response_status_code="500"}'
+      - series: 'http_server_request_duration_seconds_count{job="orders-service", http_response_status_code="500"}'
         values: '0+30x20'
-      - series: 'http_server_request_duration_seconds_count{job="cdr", http_response_status_code="200"}'
+      - series: 'http_server_request_duration_seconds_count{job="reports", http_response_status_code="200"}'
         values: '0+1x20'
-      - series: 'http_server_request_duration_seconds_count{job="cdr", http_response_status_code="500"}'
+      - series: 'http_server_request_duration_seconds_count{job="reports", http_response_status_code="500"}'
         values: '0x10 1x10'
     alert_rule_test:
       - eval_time: 18m
         alertname: HighErrorRate
         exp_alerts:
-          - exp_labels: {severity: warning, job: api-gateway}
+          - exp_labels: {severity: warning, job: orders-service}
             exp_annotations:
-              summary: "api-gateway answers 10% of requests with a 5xx"
+              summary: "orders-service answers 10% of requests with a 5xx"
               description: >-
-                Over 5% of api-gateway's HTTP responses have been 5xx for 10 minutes. Check first the Services dashboard
-                for api-gateway: 5xx responses by endpoint shows which route fails. Then its error log lines in
+                Over 5% of orders-service's HTTP responses have been 5xx for 10 minutes. Check first the Services dashboard
+                for orders-service: 5xx responses by endpoint shows which route fails. Then its error log lines in
                 OpenSearch Dashboards, and a failing request's trace in Jaeger.
               runbook_url: "#higherrorrate"
 
   - name: a three-minute error spike does not fire
     interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_count{job="api-gateway", http_response_status_code="200"}'
+      - series: 'http_server_request_duration_seconds_count{job="orders-service", http_response_status_code="200"}'
         values: '0+240x20'
-      - series: 'http_server_request_duration_seconds_count{job="api-gateway", http_response_status_code="500"}'
+      - series: 'http_server_request_duration_seconds_count{job="orders-service", http_response_status_code="500"}'
         values: '0+60x3 180x17'
     alert_rule_test:
       - eval_time: 9m
@@ -108,15 +108,15 @@ tests:
   - name: p99 latency above 2 seconds fires; fast responses do not
     interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_bucket{job="billing", le="0.5"}'
+      - series: 'http_server_request_duration_seconds_bucket{job="payments", le="0.5"}'
         values: '0x20'
-      - series: 'http_server_request_duration_seconds_bucket{job="billing", le="2"}'
+      - series: 'http_server_request_duration_seconds_bucket{job="payments", le="2"}'
         values: '0x20'
-      - series: 'http_server_request_duration_seconds_bucket{job="billing", le="5"}'
+      - series: 'http_server_request_duration_seconds_bucket{job="payments", le="5"}'
         values: '0+300x20'
-      - series: 'http_server_request_duration_seconds_bucket{job="billing", le="+Inf"}'
+      - series: 'http_server_request_duration_seconds_bucket{job="payments", le="+Inf"}'
         values: '0+300x20'
-      - series: 'http_server_request_duration_seconds_count{job="billing", http_response_status_code="200"}'
+      - series: 'http_server_request_duration_seconds_count{job="payments", http_response_status_code="200"}'
         values: '0+300x20'
       - series: 'http_server_request_duration_seconds_bucket{job="iam", le="0.5"}'
         values: '0+300x20'
@@ -132,19 +132,19 @@ tests:
       - eval_time: 18m
         alertname: HighLatency
         exp_alerts:
-          - exp_labels: {severity: warning, job: billing}
+          - exp_labels: {severity: warning, job: payments}
             exp_annotations:
-              summary: "billing p99 latency is 4.97s"
+              summary: "payments p99 latency is 4.97s"
               description: >-
-                billing's slowest 1% of requests have taken over 2 seconds for 10 minutes. Check first the Services
-                dashboard's Latency p95 by endpoint for billing, to find the slow route. Then a slow request's trace in
+                payments's slowest 1% of requests have taken over 2 seconds for 10 minutes. Check first the Services
+                dashboard's Latency p95 by endpoint for payments, to find the slow route. Then a slow request's trace in
                 Jaeger, and the Postgres dashboard's Slowest queries and Locks and deadlocks for its database.
               runbook_url: "#highlatency"
 
   - name: a blocked event loop fires; a healthy one does not
     interval: 1m
     input_series:
-      - series: 'nodejs_eventloop_delay_p99_seconds{job="sms-delivery"}'
+      - series: 'nodejs_eventloop_delay_p99_seconds{job="messaging"}'
         values: '0.8x20'
       - series: 'nodejs_eventloop_delay_p99_seconds{job="iam"}'
         values: '0.1x20'
@@ -152,12 +152,12 @@ tests:
       - eval_time: 12m
         alertname: EventLoopBlocked
         exp_alerts:
-          - exp_labels: {severity: warning, job: sms-delivery}
+          - exp_labels: {severity: warning, job: messaging}
             exp_annotations:
-              summary: "sms-delivery event-loop delay p99 is 800ms"
+              summary: "messaging event-loop delay p99 is 800ms"
               description: >-
-                sms-delivery's event loop has been delayed by over half a second (p99) for 10 minutes, so every request
-                and job in it waits. Check first the Node runtime dashboard for sms-delivery: Event-loop utilization,
+                messaging's event loop has been delayed by over half a second (p99) for 10 minutes, so every request
+                and job in it waits. Check first the Node runtime dashboard for messaging: Event-loop utilization,
                 Heap used and Garbage collection time tell CPU-bound work from memory pressure.
               runbook_url: "#eventloopblocked"
 
@@ -260,7 +260,7 @@ tests:
   - name: a container started three times in 30 minutes fires; a steady one does not
     interval: 1m
     input_series:
-      - series: 'container_start_time_seconds{name="billing-billing-1"}'
+      - series: 'container_start_time_seconds{name="payments-payments-1"}'
         values: '100 200 300 400 400x10'
       - series: 'container_start_time_seconds{name="iam-iam-1"}'
         values: '100x14'
@@ -268,12 +268,12 @@ tests:
       - eval_time: 6m
         alertname: ContainerRestarting
         exp_alerts:
-          - exp_labels: {severity: warning, name: billing-billing-1}
+          - exp_labels: {severity: warning, name: payments-payments-1}
             exp_annotations:
-              summary: "billing-billing-1 started 3 times in 30 minutes"
+              summary: "payments-payments-1 started 3 times in 30 minutes"
               description: >-
-                Container billing-billing-1 started more than twice in 30 minutes: it keeps crashing or failing its
-                health check. Check first its logs (`docker logs billing-billing-1`) for the error before each exit, and
+                Container payments-payments-1 started more than twice in 30 minutes: it keeps crashing or failing its
+                health check. Check first its logs (`docker logs payments-payments-1`) for the error before each exit, and
                 `docker inspect` for an out-of-memory kill. The Containers dashboard's Memory working set shows whether
                 it reached its limit.
               runbook_url: "#containerrestarting"
@@ -390,27 +390,27 @@ tests:
   - name: three jobs failing their last attempt within an hour alert for their queue
     interval: 1m
     input_series:
-      - series: 'bullmq_jobs_processed_total{job="api-gateway",queue="crm-hub-sync",job_name="sync",outcome="failed"}'
+      - series: 'bullmq_jobs_processed_total{job="orders-service",queue="partner-sync",job_name="sync",outcome="failed"}'
         values: '0 1 1 2 2 3 3 3 3 3'
-      - series: 'bullmq_jobs_processed_total{job="api-gateway",queue="sms",job_name="send",outcome="retried"}'
+      - series: 'bullmq_jobs_processed_total{job="orders-service",queue="sms",job_name="send",outcome="retried"}'
         values: '0+10x9'
     alert_rule_test:
       - eval_time: 9m
         alertname: QueueJobsFailing
         exp_alerts:
-          - exp_labels: {severity: warning, job: api-gateway, queue: crm-hub-sync}
+          - exp_labels: {severity: warning, job: orders-service, queue: partner-sync}
             exp_annotations:
-              summary: "api-gateway: 3 jobs in queue crm-hub-sync failed their last attempt within the last hour"
+              summary: "orders-service: 3 jobs in queue partner-sync failed their last attempt within the last hour"
               description: >-
-                Jobs in api-gateway's queue crm-hub-sync are failing even after their retries. Check first the Queues
-                dashboard for api-gateway: Failed and retried per minute shows when it started. Then api-gateway's error
+                Jobs in orders-service's queue partner-sync are failing even after their retries. Check first the Queues
+                dashboard for orders-service: Failed and retried per minute shows when it started. Then orders-service's error
                 log lines in OpenSearch Dashboards for the reason.
               runbook_url: "#queuejobsfailing"
 
   - name: one failed job doesn't alert
     interval: 1m
     input_series:
-      - series: 'bullmq_jobs_processed_total{job="billing",queue="charge-op",job_name="charge",outcome="failed"}'
+      - series: 'bullmq_jobs_processed_total{job="payments",queue="payment-op",job_name="charge",outcome="failed"}'
         values: '0 1 1 1 1 1 1 1 1 1'
     alert_rule_test:
       - eval_time: 9m
@@ -422,13 +422,13 @@ tests:
   - name: one failed job right after a restart counts once and doesn't alert
     interval: 29s
     input_series:
-      - series: 'bullmq_jobs_processed_total{job="billing",queue="charge-op",job_name="charge",outcome="failed"}'
+      - series: 'bullmq_jobs_processed_total{job="payments",queue="payment-op",job_name="charge",outcome="failed"}'
         values: '0 1 _ 1 _ 1'
     promql_expr_test:
       - expr: sum by (job, queue) (increase(bullmq_jobs_processed_total{outcome="failed"}[1h] anchored))
         eval_time: 1m
         exp_samples:
-          - labels: '{job="billing",queue="charge-op"}'
+          - labels: '{job="payments",queue="payment-op"}'
             value: 1
     alert_rule_test:
       - eval_time: 1m
@@ -438,7 +438,7 @@ tests:
   - name: a backlog that never empties and keeps growing alerts
     interval: 1m
     input_series:
-      - series: 'bullmq_queue_jobs{job="sim-provider-api",queue="sim-op",state="waiting"}'
+      - series: 'bullmq_queue_jobs{job="inventory",queue="inventory-op",state="waiting"}'
         values: '10+5x80'
     alert_rule_test:
       - eval_time: 45m
@@ -447,12 +447,12 @@ tests:
       - eval_time: 70m
         alertname: QueueBacklogGrowing
         exp_alerts:
-          - exp_labels: {severity: warning, job: sim-provider-api, queue: sim-op}
+          - exp_labels: {severity: warning, job: inventory, queue: inventory-op}
             exp_annotations:
-              summary: "sim-provider-api: queue sim-op has kept growing for over 30 minutes and never emptied"
+              summary: "inventory: queue inventory-op has kept growing for over 30 minutes and never emptied"
               description: >-
-                Jobs in sim-provider-api's queue sim-op arrive faster than they finish, and the queue hasn't emptied in
-                30 minutes. Check first the Queues dashboard for sim-provider-api: Waiting, Running and Job duration p95
+                Jobs in inventory's queue inventory-op arrive faster than they finish, and the queue hasn't emptied in
+                30 minutes. Check first the Queues dashboard for inventory: Waiting, Running and Job duration p95
                 tell slower jobs from more of them. Then what the jobs wait on, such as the database or an outside
                 provider.
               runbook_url: "#queuebackloggrowing"
@@ -460,11 +460,11 @@ tests:
   - name: a burst that drains doesn't alert
     interval: 1m
     input_series:
-      - series: 'bullmq_queue_jobs{job="api-gateway",queue="campaign",state="waiting"}'
+      - series: 'bullmq_queue_jobs{job="orders-service",queue="campaign",state="waiting"}'
         values: '0 0 0 5000 4000 3000 2000 1000 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
-      - series: 'bullmq_queue_jobs{job="api-gateway",queue="campaign",state="active"}'
+      - series: 'bullmq_queue_jobs{job="orders-service",queue="campaign",state="active"}'
         values: '0 0 0 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
-      - series: 'bullmq_jobs_processed_total{job="api-gateway",queue="campaign",job_name="send",outcome="completed"}'
+      - series: 'bullmq_jobs_processed_total{job="orders-service",queue="campaign",job_name="send",outcome="completed"}'
         values: '0 0 0 0 1000 2000 3000 4000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000'
     alert_rule_test:
       - eval_time: 70m
@@ -477,9 +477,9 @@ tests:
   - name: jobs waiting with none active or finished is a stuck queue
     interval: 1m
     input_series:
-      - series: 'bullmq_queue_jobs{job="billing",queue="charge-op",state="waiting"}'
+      - series: 'bullmq_queue_jobs{job="payments",queue="payment-op",state="waiting"}'
         values: '5x30'
-      - series: 'bullmq_queue_jobs{job="billing",queue="charge-op",state="active"}'
+      - series: 'bullmq_queue_jobs{job="payments",queue="payment-op",state="active"}'
         values: '0x30'
     alert_rule_test:
       - eval_time: 10m
@@ -488,21 +488,21 @@ tests:
       - eval_time: 20m
         alertname: QueueStuck
         exp_alerts:
-          - exp_labels: {severity: critical, job: billing, queue: charge-op}
+          - exp_labels: {severity: critical, job: payments, queue: payment-op}
             exp_annotations:
-              summary: "billing: queue charge-op has jobs waiting, none running, and has finished none for 15 minutes"
+              summary: "payments: queue payment-op has jobs waiting, none running, and has finished none for 15 minutes"
               description: >-
-                billing's queue charge-op has jobs waiting, none running, and has finished none for 15 minutes: its
-                worker stopped, is paused or can't take jobs. Check first billing's logs for its worker and its Redis
+                payments's queue payment-op has jobs waiting, none running, and has finished none for 15 minutes: its
+                worker stopped, is paused or can't take jobs. Check first payments's logs for its worker and its Redis
                 connection, then the Queues dashboard's Redis memory: a full Redis refuses every write.
               runbook_url: "#queuestuck"
 
   - name: a long job running is not a stuck queue
     interval: 1m
     input_series:
-      - series: 'bullmq_queue_jobs{job="billing",queue="charge-report",state="waiting"}'
+      - series: 'bullmq_queue_jobs{job="payments",queue="payment-report",state="waiting"}'
         values: '3x30'
-      - series: 'bullmq_queue_jobs{job="billing",queue="charge-report",state="active"}'
+      - series: 'bullmq_queue_jobs{job="payments",queue="payment-report",state="active"}'
         values: '1x30'
     alert_rule_test:
       - eval_time: 25m
@@ -543,7 +543,7 @@ tests:
   - name: lag that never reaches zero and keeps growing alerts per group and topic
     interval: 1m
     input_series:
-      - series: 'kafka_consumergroup_lag_sum{job="kafka",consumergroup="api-gateway-group",topic="billing.did_charge"}'
+      - series: 'kafka_consumergroup_lag_sum{job="kafka",consumergroup="orders-service-group",topic="payments.did_charge"}'
         values: '5+3x80'
     alert_rule_test:
       - eval_time: 45m
@@ -552,11 +552,11 @@ tests:
       - eval_time: 70m
         alertname: KafkaConsumerLagGrowing
         exp_alerts:
-          - exp_labels: {severity: warning, consumergroup: api-gateway-group, topic: billing.did_charge}
+          - exp_labels: {severity: warning, consumergroup: orders-service-group, topic: payments.did_charge}
             exp_annotations:
-              summary: "Consumer group api-gateway-group has kept falling behind on billing.did_charge for over 30 minutes"
+              summary: "Consumer group orders-service-group has kept falling behind on payments.did_charge for over 30 minutes"
               description: >-
-                Consumer group api-gateway-group has kept falling behind on billing.did_charge for 30 minutes without
+                Consumer group orders-service-group has kept falling behind on payments.did_charge for 30 minutes without
                 catching up: its consumer stopped, fails on a message, or is too slow. Check first the Kafka dashboard's
                 Consumer lag and Consumed per second for the group, then the consuming service's logs.
               runbook_url: "#kafkaconsumerlaggrowing"
@@ -574,7 +574,7 @@ tests:
   - name: a database unreachable for 5 minutes is down
     interval: 1m
     input_series:
-      - series: 'pg_up{job="postgres",service="billing",instance="billing-db-exporter:9187"}'
+      - series: 'pg_up{job="postgres",service="payments",instance="payments-db-exporter:9187"}'
         values: '1 1 0 0 0 0 0 0 0 0'
     alert_rule_test:
       - eval_time: 5m
@@ -583,19 +583,19 @@ tests:
       - eval_time: 9m
         alertname: PostgresDown
         exp_alerts:
-          - exp_labels: {severity: critical, service: billing}
+          - exp_labels: {severity: critical, service: payments}
             exp_annotations:
-              summary: "billing's Postgres exporter can't reach or sign in to its database"
+              summary: "payments's Postgres exporter can't reach or sign in to its database"
               description: >-
-                billing's Postgres exporter can't reach or sign in to its database, so the database is probably down,
-                and billing with it. Check first the database container's state and logs, then the host's free disk. A
+                payments's Postgres exporter can't reach or sign in to its database, so the database is probably down,
+                and payments with it. Check first the database container's state and logs, then the host's free disk. A
                 sign-in failure in the exporter's logs means its password no longer matches.
               runbook_url: "#postgresdown"
 
   - name: a database restart doesn't alert
     interval: 1m
     input_series:
-      - series: 'pg_up{job="postgres",service="billing",instance="billing-db-exporter:9187"}'
+      - series: 'pg_up{job="postgres",service="payments",instance="payments-db-exporter:9187"}'
         values: '1 1 0 0 1 1 1 1 1 1'
     alert_rule_test:
       - eval_time: 9m
@@ -605,11 +605,11 @@ tests:
   - name: connections above 80% of the limit alert per service
     interval: 1m
     input_series:
-      - series: 'pg_stat_activity_count{job="postgres",service="api-gateway",datname="gateway",state="active"}'
+      - series: 'pg_stat_activity_count{job="postgres",service="orders-service",datname="orders",state="active"}'
         values: '50x15'
-      - series: 'pg_stat_activity_count{job="postgres",service="api-gateway",datname="gateway",state="idle"}'
+      - series: 'pg_stat_activity_count{job="postgres",service="orders-service",datname="orders",state="idle"}'
         values: '35x15'
-      - series: 'pg_settings_max_connections{job="postgres",service="api-gateway"}'
+      - series: 'pg_settings_max_connections{job="postgres",service="orders-service"}'
         values: '100x15'
       - series: 'pg_stat_activity_count{job="postgres",service="iam",datname="iam",state="idle"}'
         values: '70x15'
@@ -622,12 +622,12 @@ tests:
       - eval_time: 12m
         alertname: PostgresConnectionsNearLimit
         exp_alerts:
-          - exp_labels: {severity: warning, service: api-gateway}
+          - exp_labels: {severity: warning, service: orders-service}
             exp_annotations:
-              summary: "api-gateway's Postgres uses 85% of its connections"
+              summary: "orders-service's Postgres uses 85% of its connections"
               description: >-
-                api-gateway's Postgres has used over 80% of its max_connections for 10 minutes; at 100%, new connections
-                are refused. Check first the Postgres dashboard for api-gateway: Connections by state shows
+                orders-service's Postgres has used over 80% of its max_connections for 10 minutes; at 100%, new connections
+                are refused. Check first the Postgres dashboard for orders-service: Connections by state shows
                 idle-in-transaction sessions or a leak, and Longest running transaction a stuck one.
               runbook_url: "#postgresconnectionsnearlimit"
 
@@ -638,7 +638,7 @@ tests:
       - series: 'pg_database_size_bytes{job="postgres",service="audit-log",datname="audit"}'
         values: '2000000000+3400000x480'
       # 612 MB in 6 hours, but from 10 GB: only 6%.
-      - series: 'pg_database_size_bytes{job="postgres",service="billing",datname="billing"}'
+      - series: 'pg_database_size_bytes{job="postgres",service="payments",datname="payments"}'
         values: '10000000000+1700000x480'
       # Doubling, but from 1 MB: only 12 MB.
       - series: 'pg_database_size_bytes{job="postgres",service="iam",datname="iam"}'
@@ -656,173 +656,21 @@ tests:
                 loop or a missing cleanup.
               runbook_url: "#postgresdatabasegrowingfast"
 
-  - name: gateway errors alert, declines don't
-    interval: 1m
-    input_series:
-      - series: 'billing_charges_total{job="billing",outcome="error",decline_kind="none"}'
-        values: '0 1 2 3 4 4 4 4 4 4'
-      - series: 'billing_charges_total{job="billing",outcome="declined",decline_kind="card_decline"}'
-        values: '0+5x9'
-    alert_rule_test:
-      - eval_time: 3m
-        alertname: ChargeGatewayErrors
-        exp_alerts: []
-      - eval_time: 9m
-        alertname: ChargeGatewayErrors
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: "4 charges ended in a payment gateway error within the last 15 minutes"
-              description: >-
-                Charges are ending in a payment gateway error, not a card decline: the gateway is down, unreachable or
-                rejecting the requests. Check first the Business dashboard's Charges per minute (its error line) and
-                Gateway latency p95, then billing's error log lines in OpenSearch Dashboards for the gateway's response.
-              runbook_url: "#chargegatewayerrors"
-
-  - name: gateway errors right after a restart are counted exactly
-    interval: 29s
-    input_series:
-      - series: 'billing_charges_total{job="billing",outcome="error",decline_kind="none"}'
-        values: '0 4 _ 4 _ 4'
-    alert_rule_test:
-      - eval_time: 1m
-        alertname: ChargeGatewayErrors
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: "4 charges ended in a payment gateway error within the last 15 minutes"
-              description: >-
-                Charges are ending in a payment gateway error, not a card decline: the gateway is down, unreachable or
-                rejecting the requests. Check first the Business dashboard's Charges per minute (its error line) and
-                Gateway latency p95, then billing's error log lines in OpenSearch Dashboards for the gateway's response.
-              runbook_url: "#chargegatewayerrors"
-
-  - name: declines alone don't alert
-    interval: 1m
-    input_series:
-      - series: 'billing_charges_total{job="billing",outcome="declined",decline_kind="card_decline"}'
-        values: '0+20x15'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: ChargeGatewayErrors
-        exp_alerts: []
-
-  - name: a charge unsettled for over two hours alerts after ten minutes
-    interval: 1m
-    input_series:
-      - series: 'billing_charges_unsettled_oldest_age_seconds{job="billing",status="api_error"}'
-        values: '7000+60x20'
-      - series: 'billing_charges_unsettled_oldest_age_seconds{job="billing",status="pending"}'
-        values: '0x20'
-    alert_rule_test:
-      - eval_time: 8m
-        alertname: ChargesUnsettled
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: ChargesUnsettled
-        exp_alerts:
-          - exp_labels: {severity: warning, status: api_error}
-            exp_annotations:
-              summary: "A charge has stayed unsettled (api_error) for 2h 11m 40s"
-              description: >-
-                A charge has stayed api_error for over 2 hours: reconciliation keeps deferring it, or isn't running.
-                Check first the Business dashboard's Unsettled charges, Oldest unsettled charge and Reconciliation
-                results, then billing's logs for the reconciliation job.
-              runbook_url: "#chargesunsettled"
-
-  - name: a charge reconciled within two hours doesn't alert
-    interval: 1m
-    input_series:
-      - series: 'billing_charges_unsettled_oldest_age_seconds{job="billing",status="api_error"}'
-        values: '6000+60x30 0x10'
-    alert_rule_test:
-      - eval_time: 40m
-        alertname: ChargesUnsettled
-        exp_alerts: []
-
-  - name: a carrier failing an operation alerts for that carrier and operation
-    interval: 1m
-    input_series:
-      - series: 'sim_provider_operations_total{job="sim-provider-api",provider="carrier-a",operation="activate",outcome="failure"}'
-        values: '0 1 2 3 4 4 4 4 4 4'
-      - series: 'sim_provider_operations_total{job="sim-provider-api",provider="carrier-b",operation="activate",outcome="failure"}'
-        values: '0 1 1 1 1 1 1 1 1 1'
-    alert_rule_test:
-      - eval_time: 9m
-        alertname: CarrierOperationsFailing
-        exp_alerts:
-          - exp_labels: {severity: warning, provider: carrier-a, operation: activate}
-            exp_annotations:
-              summary: "4 activate attempts at carrier-a failed within the last 30 minutes"
-              description: >-
-                activate keeps failing at carrier-a: the carrier is down, rejects the requests, or its credentials
-                changed. Check first the Business dashboard's Carrier failures per hour and Carrier latency p95, then
-                sim-provider-api's logs for the carrier's response.
-              runbook_url: "#carrieroperationsfailing"
-
-  - name: a few carrier failures don't alert
-    interval: 1m
-    input_series:
-      - series: 'sim_provider_operations_total{job="sim-provider-api",provider="carrier-a",operation="suspend",outcome="failure"}'
-        values: '0 1 2 3 3 3 3 3 3 3'
-    alert_rule_test:
-      - eval_time: 9m
-        alertname: CarrierOperationsFailing
-        exp_alerts: []
-
-  - name: failing SMS alert, a few failed emails don't
-    interval: 1m
-    input_series:
-      - series: 'sms_messages_total{job="sms-delivery",provider="provider-a",outcome="failed"}'
-        values: '0 2 4 6 6 6 6 6 6 6'
-      - series: 'email_messages_total{job="email-delivery",provider="provider-b",outcome="failed"}'
-        values: '0 1 2 2 2 2 2 2 2 2'
-    alert_rule_test:
-      - eval_time: 9m
-        alertname: MessagesFailing
-        exp_alerts:
-          - exp_labels: {severity: warning, channel: SMS}
-            exp_annotations:
-              summary: "6 SMS messages failed to send within the last 15 minutes"
-              description: >-
-                SMS messages are failing to send, so their recipients miss codes and notices. Check first the Business
-                dashboard's SMS per minute or Emails per minute and Send latency p95, then sms-delivery's or
-                email-delivery's logs for the provider's error.
-              runbook_url: "#messagesfailing"
-
-  - name: failing emails alert
-    interval: 1m
-    input_series:
-      - series: 'email_messages_total{job="email-delivery",provider="provider-b",outcome="failed"}'
-        values: '0 2 4 6 6 6 6 6 6 6'
-    alert_rule_test:
-      - eval_time: 9m
-        alertname: MessagesFailing
-        exp_alerts:
-          - exp_labels: {severity: warning, channel: email}
-            exp_annotations:
-              summary: "6 email messages failed to send within the last 15 minutes"
-              description: >-
-                email messages are failing to send, so their recipients miss codes and notices. Check first the Business
-                dashboard's SMS per minute or Emails per minute and Send latency p95, then sms-delivery's or
-                email-delivery's logs for the provider's error.
-              runbook_url: "#messagesfailing"
-
   - name: a Redis held near its memory limit alerts once, for that service and Redis
     interval: 1m
     input_series:
       # Two processes of one service report the same Redis.
-      - series: 'redis_memory_used_bytes{job="billing",instance="a",redis="bull"}'
+      - series: 'redis_memory_used_bytes{job="payments",instance="a",redis="bull"}'
         values: '360000000x10'
-      - series: 'redis_memory_max_bytes{job="billing",instance="a",redis="bull"}'
+      - series: 'redis_memory_max_bytes{job="payments",instance="a",redis="bull"}'
         values: '400000000x10'
-      - series: 'redis_memory_used_bytes{job="billing",instance="b",redis="bull"}'
+      - series: 'redis_memory_used_bytes{job="payments",instance="b",redis="bull"}'
         values: '360000000x10'
-      - series: 'redis_memory_max_bytes{job="billing",instance="b",redis="bull"}'
+      - series: 'redis_memory_max_bytes{job="payments",instance="b",redis="bull"}'
         values: '400000000x10'
-      - series: 'redis_memory_used_bytes{job="sms-delivery",instance="c",redis="bull"}'
+      - series: 'redis_memory_used_bytes{job="messaging",instance="c",redis="bull"}'
         values: '320000000x10'
-      - series: 'redis_memory_max_bytes{job="sms-delivery",instance="c",redis="bull"}'
+      - series: 'redis_memory_max_bytes{job="messaging",instance="c",redis="bull"}'
         values: '400000000x10'
     alert_rule_test:
       - eval_time: 4m
@@ -831,21 +679,21 @@ tests:
       - eval_time: 5m
         alertname: RedisMemoryNearLimit
         exp_alerts:
-          - exp_labels: {severity: warning, job: billing, redis: bull}
+          - exp_labels: {severity: warning, job: payments, redis: bull}
             exp_annotations:
-              summary: "billing's Redis bull uses 90% of its memory limit"
+              summary: "payments's Redis bull uses 90% of its memory limit"
               description: >-
-                billing's Redis bull uses over 85% of its memory limit. Full, it refuses every write, so no job can be
-                queued. Check first the Queues dashboard for billing: Redis memory, then Waiting and Delayed for the
+                payments's Redis bull uses over 85% of its memory limit. Full, it refuses every write, so no job can be
+                queued. Check first the Queues dashboard for payments: Redis memory, then Waiting and Delayed for the
                 backlog filling it.
               runbook_url: "#redismemorynearlimit"
 
   - name: a Redis briefly near its memory limit doesn't alert
     interval: 1m
     input_series:
-      - series: 'redis_memory_used_bytes{job="billing",instance="a",redis="bull"}'
+      - series: 'redis_memory_used_bytes{job="payments",instance="a",redis="bull"}'
         values: '360000000x2 240000000x10'
-      - series: 'redis_memory_max_bytes{job="billing",instance="a",redis="bull"}'
+      - series: 'redis_memory_max_bytes{job="payments",instance="a",redis="bull"}'
         values: '400000000x12'
     alert_rule_test:
       - eval_time: 10m
@@ -855,9 +703,9 @@ tests:
   - name: a Redis with no memory limit doesn't alert
     interval: 1m
     input_series:
-      - series: 'redis_memory_used_bytes{job="billing",instance="a",redis="bull"}'
+      - series: 'redis_memory_used_bytes{job="payments",instance="a",redis="bull"}'
         values: '1000000000x10'
-      - series: 'redis_memory_max_bytes{job="billing",instance="a",redis="bull"}'
+      - series: 'redis_memory_max_bytes{job="payments",instance="a",redis="bull"}'
         values: '0x10'
     alert_rule_test:
       - eval_time: 10m
@@ -867,7 +715,7 @@ tests:
   - name: a service that starts logging errors alerts with no day earlier to compare
     interval: 1m
     input_series:
-      - series: 'log_records_total{job="billing",service_name="billing",log_severity="ERROR"}'
+      - series: 'log_records_total{job="payments",service_name="payments",log_severity="ERROR"}'
         values: '0+10x20'
       - series: 'log_records_total{job="iam",service_name="iam",log_severity="ERROR"}'
         values: '0+1x20'
@@ -877,12 +725,12 @@ tests:
       - eval_time: 15m
         alertname: ErrorLogSpike
         exp_alerts:
-          - exp_labels: {severity: warning, job: billing}
+          - exp_labels: {severity: warning, job: payments}
             exp_annotations:
-              summary: "billing logged 100 error lines within the last 10 minutes, over three times as many as a day earlier"
+              summary: "payments logged 100 error lines within the last 10 minutes, over three times as many as a day earlier"
               description: >-
-                billing is logging error lines at over three times its rate of a day earlier. Check first the Services
-                dashboard's Error log lines per 10 minutes, then billing's ERROR lines in OpenSearch Dashboards: the
+                payments is logging error lines at over three times its rate of a day earlier. Check first the Services
+                dashboard's Error log lines per 10 minutes, then payments's ERROR lines in OpenSearch Dashboards: the
                 most frequent message is usually the cause.
               runbook_url: "#errorlogspike"
 
@@ -891,7 +739,7 @@ tests:
   - name: a service's first error lines count once
     interval: 29s
     input_series:
-      - series: 'log_records_total{job="billing",service_name="billing",log_severity="ERROR"}'
+      - series: 'log_records_total{job="payments",service_name="payments",log_severity="ERROR"}'
         values: '0 10 _ 10 _ 10'
     alert_rule_test:
       - eval_time: 1m
@@ -901,27 +749,27 @@ tests:
   - name: error and fatal lines add up
     interval: 1m
     input_series:
-      - series: 'log_records_total{job="cdr",service_name="cdr",log_severity="ERROR"}'
+      - series: 'log_records_total{job="reports",service_name="reports",log_severity="ERROR"}'
         values: '0+2x20'
-      - series: 'log_records_total{job="cdr",service_name="cdr",log_severity="FATAL"}'
+      - series: 'log_records_total{job="reports",service_name="reports",log_severity="FATAL"}'
         values: '0+2x20'
     alert_rule_test:
       - eval_time: 15m
         alertname: ErrorLogSpike
         exp_alerts:
-          - exp_labels: {severity: warning, job: cdr}
+          - exp_labels: {severity: warning, job: reports}
             exp_annotations:
-              summary: "cdr logged 40 error lines within the last 10 minutes, over three times as many as a day earlier"
+              summary: "reports logged 40 error lines within the last 10 minutes, over three times as many as a day earlier"
               description: >-
-                cdr is logging error lines at over three times its rate of a day earlier. Check first the Services
-                dashboard's Error log lines per 10 minutes, then cdr's ERROR lines in OpenSearch Dashboards: the most
+                reports is logging error lines at over three times its rate of a day earlier. Check first the Services
+                dashboard's Error log lines per 10 minutes, then reports's ERROR lines in OpenSearch Dashboards: the most
                 frequent message is usually the cause.
               runbook_url: "#errorlogspike"
 
   - name: errors at the same rate as a day earlier don't alert
     interval: 1m
     input_series:
-      - series: 'log_records_total{job="api-gateway",service_name="api-gateway",log_severity="ERROR"}'
+      - series: 'log_records_total{job="orders-service",service_name="orders-service",log_severity="ERROR"}'
         values: '0+10x1500'
     alert_rule_test:
       - eval_time: 1490m
@@ -931,25 +779,25 @@ tests:
   - name: errors three times above a day earlier alert
     interval: 1m
     input_series:
-      - series: 'log_records_total{job="api-gateway",service_name="api-gateway",log_severity="ERROR"}'
+      - series: 'log_records_total{job="orders-service",service_name="orders-service",log_severity="ERROR"}'
         values: '0+2x1440 2900+20x30'
     alert_rule_test:
       - eval_time: 1455m
         alertname: ErrorLogSpike
         exp_alerts:
-          - exp_labels: {severity: warning, job: api-gateway}
+          - exp_labels: {severity: warning, job: orders-service}
             exp_annotations:
-              summary: "api-gateway logged 200 error lines within the last 10 minutes, over three times as many as a day earlier"
+              summary: "orders-service logged 200 error lines within the last 10 minutes, over three times as many as a day earlier"
               description: >-
-                api-gateway is logging error lines at over three times its rate of a day earlier. Check first the
-                Services dashboard's Error log lines per 10 minutes, then api-gateway's ERROR lines in OpenSearch
+                orders-service is logging error lines at over three times its rate of a day earlier. Check first the
+                Services dashboard's Error log lines per 10 minutes, then orders-service's ERROR lines in OpenSearch
                 Dashboards: the most frequent message is usually the cause.
               runbook_url: "#errorlogspike"
 
   - name: errors above the floor but under three times a day earlier don't alert
     interval: 1m
     input_series:
-      - series: 'log_records_total{job="api-gateway",service_name="api-gateway",log_severity="ERROR"}'
+      - series: 'log_records_total{job="orders-service",service_name="orders-service",log_severity="ERROR"}'
         values: '0+8x1440 11540+20x30'
     alert_rule_test:
       - eval_time: 1455m
@@ -1171,7 +1019,7 @@ tests:
   - name: an action failing every call it handles alerts
     interval: 1m
     input_series:
-      - series: 'transport_calls_total{job="billing",action="billing.charge",outcome="server_error"}'
+      - series: 'transport_calls_total{job="payments",action="payments.charge",outcome="server_error"}'
         values: '0 2 4 6 8 10 10 10 10 10'
     alert_rule_test:
       - eval_time: 1m
@@ -1180,12 +1028,12 @@ tests:
       - eval_time: 9m
         alertname: InternalCallsFailing
         exp_alerts:
-          - exp_labels: {severity: warning, job: billing, action: billing.charge}
+          - exp_labels: {severity: warning, job: payments, action: payments.charge}
             exp_annotations:
-              summary: "billing: 10 calls to billing.charge failed with a server error within the last 15 minutes"
+              summary: "payments: 10 calls to payments.charge failed with a server error within the last 15 minutes"
               description: >-
-                Calls to billing's billing.charge keep failing with a server error. The transport answers 200 anyway, so
-                HighErrorRate can't see them. Check first the Services dashboard's Failed internal calls for billing,
+                Calls to payments's payments.charge keep failing with a server error. The transport answers 200 anyway, so
+                HighErrorRate can't see them. Check first the Services dashboard's Failed internal calls for payments,
                 then its error log lines and the failing call's trace in Jaeger.
               runbook_url: "#internalcallsfailing"
 
@@ -1196,7 +1044,7 @@ tests:
         values: '0 1 2 3 4 5 5 5 5 5'
       - series: 'transport_calls_total{job="audit-log",action="auditlog.createLog",outcome="ok"}'
         values: '0+111x9'
-      - series: 'transport_calls_total{job="sms-delivery",action="sms.send",outcome="server_error"}'
+      - series: 'transport_calls_total{job="messaging",action="messaging.send",outcome="server_error"}'
         values: '0 1 1 1 1 1 1 1 1 1'
       - series: 'transport_calls_total{job="iam",action="iam.verifyToken",outcome="client_error"}'
         values: '0+6x9'
@@ -1208,7 +1056,7 @@ tests:
   - name: exactly 3 failed calls to an action don't alert; a fourth does
     interval: 1m
     input_series:
-      - series: 'transport_calls_total{job="billing",action="billing.charge",outcome="server_error"}'
+      - series: 'transport_calls_total{job="payments",action="payments.charge",outcome="server_error"}'
         values: '0 1 2 3 3 3 4 4'
     alert_rule_test:
       - eval_time: 5m
@@ -1217,12 +1065,12 @@ tests:
       - eval_time: 7m
         alertname: InternalCallsFailing
         exp_alerts:
-          - exp_labels: {severity: warning, job: billing, action: billing.charge}
+          - exp_labels: {severity: warning, job: payments, action: payments.charge}
             exp_annotations:
-              summary: "billing: 4 calls to billing.charge failed with a server error within the last 15 minutes"
+              summary: "payments: 4 calls to payments.charge failed with a server error within the last 15 minutes"
               description: >-
-                Calls to billing's billing.charge keep failing with a server error. The transport answers 200 anyway, so
-                HighErrorRate can't see them. Check first the Services dashboard's Failed internal calls for billing,
+                Calls to payments's payments.charge keep failing with a server error. The transport answers 200 anyway, so
+                HighErrorRate can't see them. Check first the Services dashboard's Failed internal calls for payments,
                 then its error log lines and the failing call's trace in Jaeger.
               runbook_url: "#internalcallsfailing"
 
@@ -1230,7 +1078,7 @@ tests:
   - name: a sidecar whose backups stop alerts after 26 hours; one that keeps backing up doesn't
     interval: 12h
     input_series:
-      - series: 'db_backup_last_success_timestamp_seconds{job="billing-db-backup",service_name="billing-db-backup"}'
+      - series: 'db_backup_last_success_timestamp_seconds{job="payments-db-backup",service_name="payments-db-backup"}'
         values: '0 43200'
       - series: 'db_backup_last_success_timestamp_seconds{job="iam-db-backup",service_name="iam-db-backup"}'
         values: '0+43200x8'
@@ -1241,19 +1089,19 @@ tests:
       - eval_time: 39h
         alertname: DatabaseBackupOverdue
         exp_alerts:
-          - exp_labels: {severity: warning, job: billing-db-backup}
+          - exp_labels: {severity: warning, job: payments-db-backup}
             exp_annotations:
-              summary: "billing-db-backup last completed a backup 1d 3h 0m 0s ago"
+              summary: "payments-db-backup last completed a backup 1d 3h 0m 0s ago"
               description: >-
-                billing-db-backup hasn't completed a database backup for over 26 hours, so a restore would lose more
-                than a day. Check first the billing-db-backup container's logs for the step that failed (the dump,
+                payments-db-backup hasn't completed a database backup for over 26 hours, so a restore would lose more
+                than a day. Check first the payments-db-backup container's logs for the step that failed (the dump,
                 encryption, upload or retention), then the host's free disk.
               runbook_url: "#databasebackupoverdue"
 
   - name: one missed backup doesn't alert
     interval: 12h
     input_series:
-      - series: 'db_backup_last_success_timestamp_seconds{job="billing-db-backup",service_name="billing-db-backup"}'
+      - series: 'db_backup_last_success_timestamp_seconds{job="payments-db-backup",service_name="payments-db-backup"}'
         values: '0 43200 _ 129600 172800'
     alert_rule_test:
       - eval_time: 35h
@@ -1266,18 +1114,18 @@ tests:
   - name: an overdue backup alert resolves once a backup completes
     interval: 12h
     input_series:
-      - series: 'db_backup_last_success_timestamp_seconds{job="billing-db-backup",service_name="billing-db-backup"}'
+      - series: 'db_backup_last_success_timestamp_seconds{job="payments-db-backup",service_name="payments-db-backup"}'
         values: '0 43200 _ _ _ 216000'
     alert_rule_test:
       - eval_time: 50h
         alertname: DatabaseBackupOverdue
         exp_alerts:
-          - exp_labels: {severity: warning, job: billing-db-backup}
+          - exp_labels: {severity: warning, job: payments-db-backup}
             exp_annotations:
-              summary: "billing-db-backup last completed a backup 1d 14h 0m 0s ago"
+              summary: "payments-db-backup last completed a backup 1d 14h 0m 0s ago"
               description: >-
-                billing-db-backup hasn't completed a database backup for over 26 hours, so a restore would lose more
-                than a day. Check first the billing-db-backup container's logs for the step that failed (the dump,
+                payments-db-backup hasn't completed a database backup for over 26 hours, so a restore would lose more
+                than a day. Check first the payments-db-backup container's logs for the step that failed (the dump,
                 encryption, upload or retention), then the host's free disk.
               runbook_url: "#databasebackupoverdue"
       - eval_time: 61h
@@ -1287,27 +1135,27 @@ tests:
   - name: an overdue backup alert keeps firing weeks after the last sample
     interval: 12h
     input_series:
-      - series: 'db_backup_last_success_timestamp_seconds{job="billing-db-backup",service_name="billing-db-backup"}'
+      - series: 'db_backup_last_success_timestamp_seconds{job="payments-db-backup",service_name="payments-db-backup"}'
         values: '0 43200'
     alert_rule_test:
       - eval_time: 20d
         alertname: DatabaseBackupOverdue
         exp_alerts:
-          - exp_labels: {severity: warning, job: billing-db-backup}
+          - exp_labels: {severity: warning, job: payments-db-backup}
             exp_annotations:
-              summary: "billing-db-backup last completed a backup 19d 12h 0m 0s ago"
+              summary: "payments-db-backup last completed a backup 19d 12h 0m 0s ago"
               description: >-
-                billing-db-backup hasn't completed a database backup for over 26 hours, so a restore would lose more
-                than a day. Check first the billing-db-backup container's logs for the step that failed (the dump,
+                payments-db-backup hasn't completed a database backup for over 26 hours, so a restore would lose more
+                than a day. Check first the payments-db-backup container's logs for the step that failed (the dump,
                 encryption, upload or retention), then the host's free disk.
               runbook_url: "#databasebackupoverdue"
 
   - name: one dead-lettered event alerts as a warning, not as lost
     interval: 1m
     input_series:
-      - series: 'transport_events_consumed_total{job="api-gateway",action="billing.did_charge",outcome="ok"}'
+      - series: 'transport_events_consumed_total{job="orders-service",action="payments.did_charge",outcome="ok"}'
         values: '0+5x10'
-      - series: 'transport_events_consumed_total{job="api-gateway",action="billing.did_charge",outcome="dead_lettered"}'
+      - series: 'transport_events_consumed_total{job="orders-service",action="payments.did_charge",outcome="dead_lettered"}'
         values: '0 0 0 1 1 1 1 1 1 1 1'
     alert_rule_test:
       - eval_time: 2m
@@ -1316,12 +1164,12 @@ tests:
       - eval_time: 5m
         alertname: KafkaEventsDeadLettered
         exp_alerts:
-          - exp_labels: {severity: warning, job: api-gateway, action: billing.did_charge}
+          - exp_labels: {severity: warning, job: orders-service, action: payments.did_charge}
             exp_annotations:
-              summary: "api-gateway: 1 billing.did_charge events failed and were kept in its dead-letter topic within the last 15 minutes"
+              summary: "orders-service: 1 payments.did_charge events failed and were kept in its dead-letter topic within the last 15 minutes"
               description: >-
-                api-gateway's handler failed on billing.did_charge events, which wait in its dead-letter topic to be replayed. Check first
-                the error log lines of api-gateway for billing.did_charge, then list the dead letters with the Kafka container's
+                orders-service's handler failed on payments.did_charge events, which wait in its dead-letter topic to be replayed. Check first
+                the error log lines of orders-service for payments.did_charge, then list the dead letters with the Kafka container's
                 dead-letters.sh and replay them once the cause is fixed.
               runbook_url: "#kafkaeventsdeadlettered"
       - eval_time: 5m
@@ -1331,17 +1179,17 @@ tests:
   - name: a lost event alerts as critical
     interval: 1m
     input_series:
-      - series: 'transport_events_consumed_total{job="notifier",action="simproviderapi.didActivateSim",outcome="dropped"}'
+      - series: 'transport_events_consumed_total{job="notifier",action="inventory.didReserveItem",outcome="dropped"}'
         values: '0 2 2 2 2 2'
     alert_rule_test:
       - eval_time: 3m
         alertname: KafkaEventsLost
         exp_alerts:
-          - exp_labels: {severity: critical, job: notifier, action: simproviderapi.didActivateSim}
+          - exp_labels: {severity: critical, job: notifier, action: inventory.didReserveItem}
             exp_annotations:
-              summary: "notifier: 2 simproviderapi.didActivateSim events failed and were lost within the last 15 minutes"
+              summary: "notifier: 2 inventory.didReserveItem events failed and were lost within the last 15 minutes"
               description: >-
-                notifier's handler failed on simproviderapi.didActivateSim events, and they couldn't be kept in a
+                notifier's handler failed on inventory.didReserveItem events, and they couldn't be kept in a
                 dead-letter topic, so they are lost. Check first the error log lines of notifier for why the dead-letter
                 write failed, usually a missing topic in Kafka's client list.
               runbook_url: "#kafkaeventslost"
@@ -1349,20 +1197,20 @@ tests:
   - name: handled events don't alert, and an old failure stops alerting after 15 minutes
     interval: 1m
     input_series:
-      - series: 'transport_events_consumed_total{job="notifier",action="simproviderapi.didSuspendSim",outcome="ok"}'
+      - series: 'transport_events_consumed_total{job="notifier",action="inventory.didReleaseItem",outcome="ok"}'
         values: '0+33x15'
-      - series: 'transport_events_consumed_total{job="api-gateway",action="smsdelivery.didSendSms",outcome="dead_lettered"}'
+      - series: 'transport_events_consumed_total{job="orders-service",action="messaging.didSendMessage",outcome="dead_lettered"}'
         values: '0 1x25'
     alert_rule_test:
       - eval_time: 15m
         alertname: KafkaEventsDeadLettered
         exp_alerts:
-          - exp_labels: {severity: warning, job: api-gateway, action: smsdelivery.didSendSms}
+          - exp_labels: {severity: warning, job: orders-service, action: messaging.didSendMessage}
             exp_annotations:
-              summary: "api-gateway: 1 smsdelivery.didSendSms events failed and were kept in its dead-letter topic within the last 15 minutes"
+              summary: "orders-service: 1 messaging.didSendMessage events failed and were kept in its dead-letter topic within the last 15 minutes"
               description: >-
-                api-gateway's handler failed on smsdelivery.didSendSms events, which wait in its dead-letter topic to be replayed. Check first
-                the error log lines of api-gateway for smsdelivery.didSendSms, then list the dead letters with the Kafka container's
+                orders-service's handler failed on messaging.didSendMessage events, which wait in its dead-letter topic to be replayed. Check first
+                the error log lines of orders-service for messaging.didSendMessage, then list the dead letters with the Kafka container's
                 dead-letters.sh and replay them once the cause is fixed.
               runbook_url: "#kafkaeventsdeadlettered"
       - eval_time: 20m
@@ -1372,9 +1220,9 @@ tests:
   - name: a scheduler whose next run stays 15 minutes in the past alerts (a stopped worker, or a scheduler removed under a running process), once for two processes
     interval: 1m
     input_series:
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="billing",instance="a",queue="sweeps",scheduler="timeout-scheduler",job_name="timeout"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="payments",instance="a",queue="sweeps",scheduler="timeout-scheduler",job_name="timeout"}'
         values: '600x40'
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="billing",instance="b",queue="sweeps",scheduler="timeout-scheduler",job_name="timeout"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="payments",instance="b",queue="sweeps",scheduler="timeout-scheduler",job_name="timeout"}'
         values: '600x40'
     alert_rule_test:
       - eval_time: 30m
@@ -1383,12 +1231,12 @@ tests:
       - eval_time: 31m
         alertname: ScheduledJobOverdue
         exp_alerts:
-          - exp_labels: {severity: critical, job: billing, queue: sweeps, scheduler: timeout-scheduler, job_name: timeout}
+          - exp_labels: {severity: critical, job: payments, queue: sweeps, scheduler: timeout-scheduler, job_name: timeout}
             exp_annotations:
-              summary: "billing: scheduler timeout-scheduler on queue sweeps is 21m 0s past its next run"
+              summary: "payments: scheduler timeout-scheduler on queue sweeps is 21m 0s past its next run"
               description: >-
-                billing's scheduler timeout-scheduler on queue sweeps is over 15 minutes past its next run: no worker
-                took its job, or the scheduler was removed from Redis while the service ran. Check first billing's logs
+                payments's scheduler timeout-scheduler on queue sweeps is over 15 minutes past its next run: no worker
+                took its job, or the scheduler was removed from Redis while the service ran. Check first payments's logs
                 for its worker and its Redis connection, then the Queues dashboard for queue sweeps: on a
                 one-at-a-time queue a long job holds the others back.
               runbook_url: "#scheduledjoboverdue"
@@ -1396,9 +1244,9 @@ tests:
   - name: schedulers that run on time don't alert, every minute or once a month
     interval: 1m
     input_series:
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="billing",instance="a",queue="sweeps",scheduler="minute-scheduler",job_name="minute"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="payments",instance="a",queue="sweeps",scheduler="minute-scheduler",job_name="minute"}'
         values: '60+60x60'
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="api-gateway",instance="a",queue="general",scheduler="monthly-scheduler",job_name="monthly"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="orders-service",instance="a",queue="general",scheduler="monthly-scheduler",job_name="monthly"}'
         values: '2678400x60'
     alert_rule_test:
       - eval_time: 60m
@@ -1408,7 +1256,7 @@ tests:
   - name: a run taken 10 minutes late doesn't alert
     interval: 1m
     input_series:
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="billing",instance="a",queue="sweeps",scheduler="timeout-scheduler",job_name="timeout"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="payments",instance="a",queue="sweeps",scheduler="timeout-scheduler",job_name="timeout"}'
         values: '600x20 1260+60x40'
     alert_rule_test:
       - eval_time: 25m
@@ -1421,7 +1269,7 @@ tests:
   - name: a run overdue for less than 5 minutes past the grace doesn't alert
     interval: 1m
     input_series:
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="billing",instance="a",queue="sweeps",scheduler="timeout-scheduler",job_name="timeout"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="payments",instance="a",queue="sweeps",scheduler="timeout-scheduler",job_name="timeout"}'
         values: '600x28 1740+60x30'
     alert_rule_test:
       - eval_time: 28m
@@ -1434,9 +1282,9 @@ tests:
   - name: a scheduler dropped with a restart doesn't alert
     interval: 1m
     input_series:
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="billing",instance="old",queue="sweeps",scheduler="dropped-scheduler",job_name="dropped"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="payments",instance="old",queue="sweeps",scheduler="dropped-scheduler",job_name="dropped"}'
         values: '60+60x29'
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="billing",instance="new",queue="sweeps",scheduler="kept-scheduler",job_name="kept"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="payments",instance="new",queue="sweeps",scheduler="kept-scheduler",job_name="kept"}'
         values: '_x30 1860+60x30'
     alert_rule_test:
       - eval_time: 33m
@@ -1449,15 +1297,15 @@ tests:
   - name: a scheduled run that failed after one that completed alerts after 15 minutes, once for two processes, until a later run completes
     interval: 1m
     input_series:
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="api-gateway",instance="a",queue="customer-op",scheduler="record-daily-status-counts-scheduler",job_name="record-daily-status-counts"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="orders-service",instance="a",queue="account-op",scheduler="record-daily-status-counts-scheduler",job_name="record-daily-status-counts"}'
         values: '86400x90'
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="api-gateway",instance="b",queue="customer-op",scheduler="record-daily-status-counts-scheduler",job_name="record-daily-status-counts"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="orders-service",instance="b",queue="account-op",scheduler="record-daily-status-counts-scheduler",job_name="record-daily-status-counts"}'
         values: '86400x90'
-      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="api-gateway",instance="a",queue="customer-op",scheduler="record-daily-status-counts-scheduler",job_name="record-daily-status-counts",outcome="completed"}'
+      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="orders-service",instance="a",queue="account-op",scheduler="record-daily-status-counts-scheduler",job_name="record-daily-status-counts",outcome="completed"}'
         values: '0x59 3600x30'
-      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="api-gateway",instance="b",queue="customer-op",scheduler="record-daily-status-counts-scheduler",job_name="record-daily-status-counts",outcome="failed"}'
+      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="orders-service",instance="b",queue="account-op",scheduler="record-daily-status-counts-scheduler",job_name="record-daily-status-counts",outcome="failed"}'
         values: '_x9 600x80'
-      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="api-gateway",instance="a",queue="customer-op",scheduler="record-daily-status-counts-scheduler",job_name="record-daily-status-counts",outcome="failed"}'
+      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="orders-service",instance="a",queue="account-op",scheduler="record-daily-status-counts-scheduler",job_name="record-daily-status-counts",outcome="failed"}'
         values: '_x9 540x80'
     alert_rule_test:
       - eval_time: 23m
@@ -1466,13 +1314,13 @@ tests:
       - eval_time: 24m
         alertname: ScheduledJobFailed
         exp_alerts:
-          - exp_labels: {severity: warning, job: api-gateway, queue: customer-op, scheduler: record-daily-status-counts-scheduler, job_name: record-daily-status-counts}
+          - exp_labels: {severity: warning, job: orders-service, queue: account-op, scheduler: record-daily-status-counts-scheduler, job_name: record-daily-status-counts}
             exp_annotations:
-              summary: "api-gateway: the latest run of scheduler record-daily-status-counts-scheduler on queue customer-op failed, at 1970-01-01 00:10:00 +0000 UTC"
+              summary: "orders-service: the latest run of scheduler record-daily-status-counts-scheduler on queue account-op failed, at 1970-01-01 00:10:00 +0000 UTC"
               description: >-
-                api-gateway's scheduler record-daily-status-counts-scheduler on queue customer-op ran its
+                orders-service's scheduler record-daily-status-counts-scheduler on queue account-op ran its
                 record-daily-status-counts job, and the run failed after all its attempts; no later run has completed.
-                Check first api-gateway's error log lines in OpenSearch Dashboards for record-daily-status-counts, then
+                Check first orders-service's error log lines in OpenSearch Dashboards for record-daily-status-counts, then
                 whether the work that run should have done needs doing by hand before its next run.
               runbook_url: "#scheduledjobfailed"
       - eval_time: 61m
@@ -1482,11 +1330,11 @@ tests:
   - name: a frequent scheduled job that fails once and completes on its next run doesn't alert
     interval: 1m
     input_series:
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="billing",instance="a",queue="billing-sweep",scheduler="reconcile-scheduler",job_name="reconcile"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="payments",instance="a",queue="payments-sweep",scheduler="reconcile-scheduler",job_name="reconcile"}'
         values: '600+60x60'
-      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="billing",instance="a",queue="billing-sweep",scheduler="reconcile-scheduler",job_name="reconcile",outcome="completed"}'
+      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="payments",instance="a",queue="payments-sweep",scheduler="reconcile-scheduler",job_name="reconcile",outcome="completed"}'
         values: '0x19 1800x40'
-      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="billing",instance="a",queue="billing-sweep",scheduler="reconcile-scheduler",job_name="reconcile",outcome="failed"}'
+      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="payments",instance="a",queue="payments-sweep",scheduler="reconcile-scheduler",job_name="reconcile",outcome="failed"}'
         values: '_x9 600x50'
     alert_rule_test:
       - eval_time: 15m
@@ -1499,79 +1347,79 @@ tests:
   - name: a scheduled job whose only recorded run failed alerts
     interval: 1m
     input_series:
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="cdr",instance="a",queue="cdr-run",scheduler="daily-run-scheduler",job_name="run"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="reports",instance="a",queue="reports-run",scheduler="daily-run-scheduler",job_name="run"}'
         values: '86400x40'
-      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="cdr",instance="a",queue="cdr-run",scheduler="daily-run-scheduler",job_name="run",outcome="failed"}'
+      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="reports",instance="a",queue="reports-run",scheduler="daily-run-scheduler",job_name="run",outcome="failed"}'
         values: '_x4 300x35'
     alert_rule_test:
       - eval_time: 20m
         alertname: ScheduledJobFailed
         exp_alerts:
-          - exp_labels: {severity: warning, job: cdr, queue: cdr-run, scheduler: daily-run-scheduler, job_name: run}
+          - exp_labels: {severity: warning, job: reports, queue: reports-run, scheduler: daily-run-scheduler, job_name: run}
             exp_annotations:
-              summary: "cdr: the latest run of scheduler daily-run-scheduler on queue cdr-run failed, at 1970-01-01 00:05:00 +0000 UTC"
+              summary: "reports: the latest run of scheduler daily-run-scheduler on queue reports-run failed, at 1970-01-01 00:05:00 +0000 UTC"
               description: >-
-                cdr's scheduler daily-run-scheduler on queue cdr-run ran its run job, and the run failed after all its
-                attempts; no later run has completed. Check first cdr's error log lines in OpenSearch Dashboards for
+                reports's scheduler daily-run-scheduler on queue reports-run ran its run job, and the run failed after all its
+                attempts; no later run has completed. Check first reports's error log lines in OpenSearch Dashboards for
                 run, then whether the work that run should have done needs doing by hand before its next run.
               runbook_url: "#scheduledjobfailed"
 
   - name: a monthly scheduled job that failed keeps alerting days after the service restarted
     interval: 1m
     input_series:
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="api-gateway",instance="old",queue="general-op",scheduler="report-active-lines-scheduler",job_name="report-active-lines"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="orders-service",instance="old",queue="general-op",scheduler="report-active-accounts-scheduler",job_name="report-active-accounts"}'
         values: '2678400x120'
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="api-gateway",instance="new",queue="general-op",scheduler="report-active-lines-scheduler",job_name="report-active-lines"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="orders-service",instance="new",queue="general-op",scheduler="report-active-accounts-scheduler",job_name="report-active-accounts"}'
         values: '_x120 2678400x4320'
-      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="api-gateway",instance="old",queue="general-op",scheduler="report-active-lines-scheduler",job_name="report-active-lines",outcome="completed"}'
+      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="orders-service",instance="old",queue="general-op",scheduler="report-active-accounts-scheduler",job_name="report-active-accounts",outcome="completed"}'
         values: '0x120'
-      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="api-gateway",instance="old",queue="general-op",scheduler="report-active-lines-scheduler",job_name="report-active-lines",outcome="failed"}'
+      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="orders-service",instance="old",queue="general-op",scheduler="report-active-accounts-scheduler",job_name="report-active-accounts",outcome="failed"}'
         values: '_x9 600x110'
     alert_rule_test:
       - eval_time: 30m
         alertname: ScheduledJobFailed
         exp_alerts:
-          - exp_labels: {severity: warning, job: api-gateway, queue: general-op, scheduler: report-active-lines-scheduler, job_name: report-active-lines}
+          - exp_labels: {severity: warning, job: orders-service, queue: general-op, scheduler: report-active-accounts-scheduler, job_name: report-active-accounts}
             exp_annotations:
-              summary: "api-gateway: the latest run of scheduler report-active-lines-scheduler on queue general-op failed, at 1970-01-01 00:10:00 +0000 UTC"
+              summary: "orders-service: the latest run of scheduler report-active-accounts-scheduler on queue general-op failed, at 1970-01-01 00:10:00 +0000 UTC"
               description: >-
-                api-gateway's scheduler report-active-lines-scheduler on queue general-op ran its report-active-lines
-                job, and the run failed after all its attempts; no later run has completed. Check first api-gateway's
-                error log lines in OpenSearch Dashboards for report-active-lines, then whether the work that run should
+                orders-service's scheduler report-active-accounts-scheduler on queue general-op ran its report-active-accounts
+                job, and the run failed after all its attempts; no later run has completed. Check first orders-service's
+                error log lines in OpenSearch Dashboards for report-active-accounts, then whether the work that run should
                 have done needs doing by hand before its next run.
               runbook_url: "#scheduledjobfailed"
       - eval_time: 3d
         alertname: ScheduledJobFailed
         exp_alerts:
-          - exp_labels: {severity: warning, job: api-gateway, queue: general-op, scheduler: report-active-lines-scheduler, job_name: report-active-lines}
+          - exp_labels: {severity: warning, job: orders-service, queue: general-op, scheduler: report-active-accounts-scheduler, job_name: report-active-accounts}
             exp_annotations:
-              summary: "api-gateway: the latest run of scheduler report-active-lines-scheduler on queue general-op failed, at 1970-01-01 00:10:00 +0000 UTC"
+              summary: "orders-service: the latest run of scheduler report-active-accounts-scheduler on queue general-op failed, at 1970-01-01 00:10:00 +0000 UTC"
               description: >-
-                api-gateway's scheduler report-active-lines-scheduler on queue general-op ran its report-active-lines
-                job, and the run failed after all its attempts; no later run has completed. Check first api-gateway's
-                error log lines in OpenSearch Dashboards for report-active-lines, then whether the work that run should
+                orders-service's scheduler report-active-accounts-scheduler on queue general-op ran its report-active-accounts
+                job, and the run failed after all its attempts; no later run has completed. Check first orders-service's
+                error log lines in OpenSearch Dashboards for report-active-accounts, then whether the work that run should
                 have done needs doing by hand before its next run.
               runbook_url: "#scheduledjobfailed"
 
   - name: a failing scheduler dropped with a restart stops alerting
     interval: 1m
     input_series:
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="billing",instance="old",queue="billing-sweep",scheduler="dropped-scheduler",job_name="dropped"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="payments",instance="old",queue="payments-sweep",scheduler="dropped-scheduler",job_name="dropped"}'
         values: '86400x29'
-      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="billing",instance="old",queue="billing-sweep",scheduler="dropped-scheduler",job_name="dropped",outcome="failed"}'
+      - series: 'bullmq_job_scheduler_last_run_timestamp_seconds{job="payments",instance="old",queue="payments-sweep",scheduler="dropped-scheduler",job_name="dropped",outcome="failed"}'
         values: '_ 60x28'
-      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="billing",instance="new",queue="billing-sweep",scheduler="kept-scheduler",job_name="kept"}'
+      - series: 'bullmq_job_scheduler_next_run_timestamp_seconds{job="payments",instance="new",queue="payments-sweep",scheduler="kept-scheduler",job_name="kept"}'
         values: '_x30 86400x30'
     alert_rule_test:
       - eval_time: 25m
         alertname: ScheduledJobFailed
         exp_alerts:
-          - exp_labels: {severity: warning, job: billing, queue: billing-sweep, scheduler: dropped-scheduler, job_name: dropped}
+          - exp_labels: {severity: warning, job: payments, queue: payments-sweep, scheduler: dropped-scheduler, job_name: dropped}
             exp_annotations:
-              summary: "billing: the latest run of scheduler dropped-scheduler on queue billing-sweep failed, at 1970-01-01 00:01:00 +0000 UTC"
+              summary: "payments: the latest run of scheduler dropped-scheduler on queue payments-sweep failed, at 1970-01-01 00:01:00 +0000 UTC"
               description: >-
-                billing's scheduler dropped-scheduler on queue billing-sweep ran its dropped job, and the run failed
-                after all its attempts; no later run has completed. Check first billing's error log lines in OpenSearch
+                payments's scheduler dropped-scheduler on queue payments-sweep ran its dropped job, and the run failed
+                after all its attempts; no later run has completed. Check first payments's error log lines in OpenSearch
                 Dashboards for dropped, then whether the work that run should have done needs doing by hand before its
                 next run.
               runbook_url: "#scheduledjobfailed"
@@ -1612,61 +1460,41 @@ tests:
   - name: one product's errors don't add into another product's service of the same name
     interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_count{job="api-gateway", product="alpha", http_response_status_code="200"}'
+      - series: 'http_server_request_duration_seconds_count{job="orders-service", product="alpha", http_response_status_code="200"}'
         values: '0+270x20'
-      - series: 'http_server_request_duration_seconds_count{job="api-gateway", product="alpha", http_response_status_code="500"}'
+      - series: 'http_server_request_duration_seconds_count{job="orders-service", product="alpha", http_response_status_code="500"}'
         values: '0+30x20'
-      - series: 'http_server_request_duration_seconds_count{job="api-gateway", product="beta", http_response_status_code="200"}'
+      - series: 'http_server_request_duration_seconds_count{job="orders-service", product="beta", http_response_status_code="200"}'
         values: '0+300x20'
     alert_rule_test:
       - eval_time: 18m
         alertname: HighErrorRate
         exp_alerts:
-          - exp_labels: {severity: warning, product: alpha, job: api-gateway}
+          - exp_labels: {severity: warning, product: alpha, job: orders-service}
             exp_annotations:
-              summary: "api-gateway answers 10% of requests with a 5xx"
+              summary: "orders-service answers 10% of requests with a 5xx"
               description: >-
-                Over 5% of api-gateway's HTTP responses have been 5xx for 10 minutes. Check first the Services dashboard
-                for api-gateway: 5xx responses by endpoint shows which route fails. Then its error log lines in
+                Over 5% of orders-service's HTTP responses have been 5xx for 10 minutes. Check first the Services dashboard
+                for orders-service: 5xx responses by endpoint shows which route fails. Then its error log lines in
                 OpenSearch Dashboards, and a failing request's trace in Jaeger.
               runbook_url: "#higherrorrate"
 
   - name: two products' failing queues of the same name alert separately
     interval: 1m
     input_series:
-      - series: 'bullmq_jobs_processed_total{job="api-gateway",product="alpha",queue="crm-hub-sync",job_name="sync",outcome="failed"}'
+      - series: 'bullmq_jobs_processed_total{job="orders-service",product="alpha",queue="partner-sync",job_name="sync",outcome="failed"}'
         values: '0 1 1 2 2 3 3 3 3 3'
-      - series: 'bullmq_jobs_processed_total{job="api-gateway",product="beta",queue="crm-hub-sync",job_name="sync",outcome="failed"}'
+      - series: 'bullmq_jobs_processed_total{job="orders-service",product="beta",queue="partner-sync",job_name="sync",outcome="failed"}'
         values: '0 1 1 1 1 1 1 1 1 1'
     alert_rule_test:
       - eval_time: 9m
         alertname: QueueJobsFailing
         exp_alerts:
-          - exp_labels: {severity: warning, product: alpha, job: api-gateway, queue: crm-hub-sync}
+          - exp_labels: {severity: warning, product: alpha, job: orders-service, queue: partner-sync}
             exp_annotations:
-              summary: "api-gateway: 3 jobs in queue crm-hub-sync failed their last attempt within the last hour"
+              summary: "orders-service: 3 jobs in queue partner-sync failed their last attempt within the last hour"
               description: >-
-                Jobs in api-gateway's queue crm-hub-sync are failing even after their retries. Check first the Queues
-                dashboard for api-gateway: Failed and retried per minute shows when it started. Then api-gateway's error
+                Jobs in orders-service's queue partner-sync are failing even after their retries. Check first the Queues
+                dashboard for orders-service: Failed and retried per minute shows when it started. Then orders-service's error
                 log lines in OpenSearch Dashboards for the reason.
               runbook_url: "#queuejobsfailing"
-
-  - name: gateway errors count per product
-    interval: 1m
-    input_series:
-      - series: 'billing_charges_total{job="billing",product="alpha",outcome="error",decline_kind="none"}'
-        values: '0 1 2 2 2 2 2 2 2 2'
-      - series: 'billing_charges_total{job="billing",product="beta",outcome="error",decline_kind="none"}'
-        values: '0 1 2 3 4 4 4 4 4 4'
-    alert_rule_test:
-      - eval_time: 9m
-        alertname: ChargeGatewayErrors
-        exp_alerts:
-          - exp_labels: {severity: warning, product: beta}
-            exp_annotations:
-              summary: "4 charges ended in a payment gateway error within the last 15 minutes"
-              description: >-
-                Charges are ending in a payment gateway error, not a card decline: the gateway is down, unreachable or
-                rejecting the requests. Check first the Business dashboard's Charges per minute (its error line) and
-                Gateway latency p95, then billing's error log lines in OpenSearch Dashboards for the gateway's response.
-              runbook_url: "#chargegatewayerrors"
