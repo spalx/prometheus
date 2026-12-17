@@ -69,8 +69,33 @@ services:
     logging: *logging
     mem_limit: 64m
     image: prom/node-exporter:v1.13.1
+    # The kernel answers /proc/net and /sys/class/net for the reader's own network namespace, here this container's.
+    # /procfs is the host's /proc with self and net leading to its first process, so the network metrics are the
+    # host's while the port stays on this private network.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        ln -s /host/proc/1 /host/proc/[!0-9]* /procfs/
+        ln -sfn 1 /procfs/self
+        ln -sfn 1/net /procfs/net
+        exec /bin/node_exporter "$$@"
+      - node_exporter
     command:
       - --path.rootfs=/host
+      - --path.procfs=/procfs
+      - --path.sysfs=/host/sys
+      # Netlink would answer for this container's namespace again; without it these two read /procfs.
+      - --no-collector.netdev.netlink
+      - --no-collector.arp.netlink
+      # Readable only for this container's namespace, whatever the path.
+      - --no-collector.conntrack
+      # Each container start makes a new veth interface; cAdvisor reports the containers' traffic.
+      - --collector.netdev.device-exclude=^veth
+      - --collector.netclass.ignored-devices=^veth
+    tmpfs:
+      # Without a mode, a restarted container gets it writable by root only, and the exporter runs as nobody.
+      - /procfs:mode=1777
     pid: host
     volumes:
       # No rslave propagation: Docker Desktop refuses it, and the host's mounts don't change while it runs.

@@ -15,6 +15,11 @@ Prometheus (pinned) with node-exporter and cAdvisor, for service, host and conta
   must exist and be owned by user 65534, which both run as.
 - **Host metrics** from node-exporter and **container metrics** from cAdvisor are scraped every
   15 seconds over the service's own network. Nothing else can reach the two exporters.
+- **The host's network metrics** count the host's own interfaces and connections, as its `/proc/1/net` does, not the
+  exporter's container's. Containers' `veth` interfaces are left out, since cAdvisor reports each container's traffic.
+  Connection tracking (`node_nf_conntrack_*`) and `node_network_receive_nohandler_total` aren't reported: the exporter
+  can read only its own container's. A `/proc` entry that appears after node-exporter started, such as `/proc/mdstat`,
+  is seen once it restarts.
 - **Alerts:** the rules in `rules/alerts.yml` (with unit tests in `rules/alerts.test.yml`, run by
   `promtool test rules`) cover a silent service, a target that's down, error rate, latency, event
   loop, disk, memory, CPU, restarting containers, the telemetry pipeline, job queues, Kafka and OpenSearch. Alertmanager emails them over SMTP. The
