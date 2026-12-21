@@ -136,8 +136,10 @@ route:
     - matchers: ['alertname="Watchdog"']
       receiver: ${WATCHDOG_RECEIVER}
       group_wait: 0s
-      group_interval: 1m
-      repeat_interval: 1m
+      # Checked every 30 s and resent once 50 s have passed: once a minute. With both at 1m, timing jitter skips
+      # every other check and it goes out every 2 minutes; a repeat shorter than the group interval logs a warning.
+      group_interval: 30s
+      repeat_interval: 50s
     # One email (and chat message) for every silent service. The wait lets the Collector's own alert, which can fire a
     # minute later, be in place to inhibit them. Its child only picks the receiver, keeping this grouping and wait.
     - matchers: ['alertname="ServiceSilent"']
