@@ -168,4 +168,6 @@ ${HEARTBEAT_RECEIVER}
 ${CHAT_RECEIVER}
 YAML
 
-exec /bin/alertmanager --config.file=/tmp/alertmanager.yml --storage.path=/alertmanager "$@"
+# One Alertmanager, no peers: an empty cluster address turns clustering off, whose gossip queue otherwise fills with
+# nothing to send it to and logs "dropping messages" every 15 minutes.
+exec /bin/alertmanager --config.file=/tmp/alertmanager.yml --storage.path=/alertmanager --cluster.listen-address= "$@"
