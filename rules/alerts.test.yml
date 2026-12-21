@@ -1498,3 +1498,65 @@ tests:
                 dashboard for orders-service: Failed and retried per minute shows when it started. Then orders-service's error
                 log lines in OpenSearch Dashboards for the reason.
               runbook_url: "#queuejobsfailing"
+
+  - name: every email send failing for half an hour alerts
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_total{job="alertmanager",integration="email"}'
+        values: '0+1x60'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="email",reason="authError"}'
+        values: '0+1x60'
+      - series: 'alertmanager_notifications_total{job="alertmanager",integration="webhook"}'
+        values: '0+1x60'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="webhook",reason="other"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AlertNotificationsFailing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: AlertNotificationsFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: alertmanager, integration: email}
+            exp_annotations:
+              summary: "Alertmanager can't send anything through email"
+              description: >-
+                Every email send from Alertmanager failed for the last half hour, so alerts sent that way are lost.
+                Check first Alertmanager's logs, which name the error, then the integration's settings in its env file
+                and whether the destination (the SMTP server, the chat service or the heartbeat check) is up.
+              runbook_url: "#alertnotificationsfailing"
+
+  - name: a failed send that a retry delivers doesn't alert
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_total{job="alertmanager",integration="email"}'
+        values: '0 0 1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="email",reason="serverError"}'
+        values: '0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AlertNotificationsFailing
+        exp_alerts: []
+
+  - name: sends that recover stop the alert once the half hour holds a success
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_total{job="alertmanager",integration="telegram"}'
+        values: '0+1x20 21+1x40'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="telegram",reason="clientError"}'
+        values: '0+1x20 20x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AlertNotificationsFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: alertmanager, integration: telegram}
+            exp_annotations:
+              summary: "Alertmanager can't send anything through telegram"
+              description: >-
+                Every telegram send from Alertmanager failed for the last half hour, so alerts sent that way are lost.
+                Check first Alertmanager's logs, which name the error, then the integration's settings in its env file
+                and whether the destination (the SMTP server, the chat service or the heartbeat check) is up.
+              runbook_url: "#alertnotificationsfailing"
+      - eval_time: 25m
+        alertname: AlertNotificationsFailing
+        exp_alerts: []

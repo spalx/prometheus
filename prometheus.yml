@@ -39,6 +39,10 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+  # Its own sends: whether alert emails, chat messages and the heartbeat actually go out.
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]
   # Consumer lag and broker health, from the exporter beside Kafka.
   - job_name: kafka
     static_configs:

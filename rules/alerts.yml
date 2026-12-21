@@ -171,6 +171,30 @@ groups:
             its limit.
           runbook_url: "#containerrestarting"
 
+  - name: alert-delivery
+    rules:
+      # Every send through one integration failed for half an hour, with none getting through: alerts sent that way
+      # are lost. Critical, so it goes out by email and by chat, and one that still works carries it. Alertmanager
+      # retries a failed send, so one failure followed by a success doesn't alert.
+      - alert: AlertNotificationsFailing
+        expr: |
+          sum by (product, job, integration) (increase(alertmanager_notifications_failed_total[30m])) > 0
+          unless on (product, job, integration)
+          (
+            sum by (product, job, integration) (increase(alertmanager_notifications_total[30m]))
+            > sum by (product, job, integration) (increase(alertmanager_notifications_failed_total[30m]))
+          )
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alertmanager can't send anything through {{ $labels.integration }}"
+          description: >-
+            Every {{ $labels.integration }} send from Alertmanager failed for the last half hour, so alerts sent that
+            way are lost. Check first Alertmanager's logs, which name the error, then the integration's settings in its
+            env file and whether the destination (the SMTP server, the chat service or the heartbeat check) is up.
+          runbook_url: "#alertnotificationsfailing"
+
   - name: telemetry-pipeline
     rules:
       # A failed send has already been retried for a minute, and a failed enqueue met a full queue: either way the data
