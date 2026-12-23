@@ -441,21 +441,46 @@ tests:
       - series: 'bullmq_queue_jobs{job="inventory",queue="inventory-op",state="waiting"}'
         values: '10+5x80'
     alert_rule_test:
-      - eval_time: 45m
+      - eval_time: 74m
         alertname: QueueBacklogGrowing
         exp_alerts: []
-      - eval_time: 70m
+      - eval_time: 75m
         alertname: QueueBacklogGrowing
         exp_alerts:
           - exp_labels: {severity: warning, job: inventory, queue: inventory-op}
             exp_annotations:
-              summary: "inventory: queue inventory-op has kept growing for over 30 minutes and never emptied"
+              summary: "inventory: queue inventory-op has kept growing for over 45 minutes and never emptied"
               description: >-
                 Jobs in inventory's queue inventory-op arrive faster than they finish, and the queue hasn't emptied in
-                30 minutes. Check first the Queues dashboard for inventory: Waiting, Running and Job duration p95
+                over an hour. Check first the Queues dashboard for inventory: Waiting, Running and Job duration p95
                 tell slower jobs from more of them. Then what the jobs wait on, such as the database or an outside
                 provider.
               runbook_url: "#queuebackloggrowing"
+
+  # Each line is one hour: a refill, then 300 jobs finished a minute. The refills of the third and sixth hours are larger
+  # and take 8 and 12 minutes instead of 2.
+  - name: a queue refilled every hour that drains in between doesn't alert
+    interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="inventory",queue="inventory-op",state="prioritized"}'
+        values: >-
+          35600 44300 53000-300x57
+          35600 44300 53000-300x57
+          35600+3000x7 59600-300x51
+          44000 48500 53000-300x57
+          35600 44300 53000-300x57
+          35600+2000x11 59600-300x47
+          45200 49100 53000-300x57
+          35600 44300 53000-300x57
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname="QueueBacklogGrowing",alertstate="firing"}[8h])
+        eval_time: 479m
+        exp_samples: []
+      - expr: count_over_time(bullmq_queue_jobs[8h])
+        eval_time: 479m
+        exp_samples:
+          - labels: '{job="inventory",queue="inventory-op",state="prioritized"}'
+            value: 480
 
   - name: a burst that drains doesn't alert
     interval: 1m

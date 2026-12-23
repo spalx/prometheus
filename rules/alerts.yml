@@ -257,20 +257,22 @@ groups:
           runbook_url: "#queuejobsfailing"
 
       # Several processes of one service report the same queue, so each state is taken once.
+      # One refill keeps a queue above its level of 30 minutes before for 30 minutes plus the refill's own length. The
+      # longer hold keeps a queue that is refilled every hour quiet.
       - alert: QueueBacklogGrowing
         expr: |
           min_over_time((sum by (product, job, queue) (max by (product, job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"})))[30m:1m]) > 0
           and
           sum by (product, job, queue) (max by (product, job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"}))
             > sum by (product, job, queue) (max by (product, job, queue, state) (bullmq_queue_jobs{state=~"waiting|prioritized"} offset 30m))
-        for: 30m
+        for: 45m
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.job }}: queue {{ $labels.queue }} has kept growing for over 30 minutes and never emptied"
+          summary: "{{ $labels.job }}: queue {{ $labels.queue }} has kept growing for over 45 minutes and never emptied"
           description: >-
             Jobs in {{ $labels.job }}'s queue {{ $labels.queue }} arrive faster than they finish, and the queue hasn't
-            emptied in 30 minutes. Check first the Queues dashboard for {{ $labels.job }}: Waiting, Running and Job
+            emptied in over an hour. Check first the Queues dashboard for {{ $labels.job }}: Waiting, Running and Job
             duration p95 tell slower jobs from more of them. Then what the jobs wait on, such as the database or an
             outside provider.
           runbook_url: "#queuebackloggrowing"

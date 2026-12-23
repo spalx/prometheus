@@ -43,6 +43,7 @@ Prometheus (pinned) with node-exporter and cAdvisor, for service, host and conta
   a target recovers so the services catch up while still inhibited.
 - **Queues:** `QueueJobsFailing`, `QueueBacklogGrowing` and `QueueStuck` read the BullMQ metrics
   `@spalx/telemetry-pkg` reports (`bullmq_queue_jobs`, `bullmq_jobs_processed_total`), with no service named.
+  `QueueBacklogGrowing` waits 45 minutes, so a queue that a scheduled job refills every hour doesn't fire it.
 - **Logs:** `ErrorLogSpike` reads `log_records_total`, which an OpenTelemetry Collector counts from the services'
   log records by `log_severity`. It fires when a service logs over 20 ERROR and FATAL lines within 10 minutes, and
   over three times as many as in the same 10 minutes a day earlier. With nothing a day earlier, the floor alone
