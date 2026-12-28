@@ -105,24 +105,35 @@ tests:
         alertname: HighErrorRate
         exp_alerts: []
 
-  - name: p99 latency above 2 seconds fires; fast responses do not
+  # refunds waits about 3 seconds for an outside service in every request.
+  - name: p99 latency above 5 seconds fires; answers of a few seconds and fast ones do not
     interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_bucket{job="payments", le="0.5"}'
-        values: '0x20'
       - series: 'http_server_request_duration_seconds_bucket{job="payments", le="2"}'
         values: '0x20'
       - series: 'http_server_request_duration_seconds_bucket{job="payments", le="5"}'
+        values: '0x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="payments", le="10"}'
         values: '0+300x20'
       - series: 'http_server_request_duration_seconds_bucket{job="payments", le="+Inf"}'
         values: '0+300x20'
       - series: 'http_server_request_duration_seconds_count{job="payments", http_response_status_code="200"}'
         values: '0+300x20'
-      - series: 'http_server_request_duration_seconds_bucket{job="iam", le="0.5"}'
+      - series: 'http_server_request_duration_seconds_bucket{job="refunds", le="2"}'
+        values: '0x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="refunds", le="5"}'
+        values: '0+300x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="refunds", le="10"}'
+        values: '0+300x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="refunds", le="+Inf"}'
+        values: '0+300x20'
+      - series: 'http_server_request_duration_seconds_count{job="refunds", http_response_status_code="200"}'
         values: '0+300x20'
       - series: 'http_server_request_duration_seconds_bucket{job="iam", le="2"}'
         values: '0+300x20'
       - series: 'http_server_request_duration_seconds_bucket{job="iam", le="5"}'
+        values: '0+300x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="iam", le="10"}'
         values: '0+300x20'
       - series: 'http_server_request_duration_seconds_bucket{job="iam", le="+Inf"}'
         values: '0+300x20'
@@ -134,9 +145,9 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, job: payments}
             exp_annotations:
-              summary: "payments p99 latency is 4.97s"
+              summary: "payments p99 latency is 9.95s"
               description: >-
-                payments's slowest 1% of requests have taken over 2 seconds for 10 minutes. Check first the Services
+                payments's slowest 1% of requests have taken over 5 seconds for 10 minutes. Check first the Services
                 dashboard's Latency p95 by endpoint for payments, to find the slow route. Then a slow request's trace in
                 Jaeger, and the Postgres dashboard's Slowest queries and Locks and deadlocks for its database.
               runbook_url: "#highlatency"

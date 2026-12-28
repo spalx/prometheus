@@ -68,9 +68,10 @@ groups:
             in OpenSearch Dashboards, and a failing request's trace in Jaeger.
           runbook_url: "#higherrorrate"
 
+      # 5 seconds, not less: a request that waits for an outside service, such as a payment gateway, can take a few.
       - alert: HighLatency
         expr: |
-          histogram_quantile(0.99, sum by (product, job, le) (rate(http_server_request_duration_seconds_bucket[5m]))) > 2
+          histogram_quantile(0.99, sum by (product, job, le) (rate(http_server_request_duration_seconds_bucket[5m]))) > 5
           and on (product, job) sum by (product, job) (rate(http_server_request_duration_seconds_count[5m])) > 0.1
         for: 10m
         labels:
@@ -78,7 +79,7 @@ groups:
         annotations:
           summary: "{{ $labels.job }} p99 latency is {{ $value | humanizeDuration }}"
           description: >-
-            {{ $labels.job }}'s slowest 1% of requests have taken over 2 seconds for 10 minutes. Check first the
+            {{ $labels.job }}'s slowest 1% of requests have taken over 5 seconds for 10 minutes. Check first the
             Services dashboard's Latency p95 by endpoint for {{ $labels.job }}, to find the slow route. Then a slow
             request's trace in Jaeger, and the Postgres dashboard's Slowest queries and Locks and deadlocks for its
             database.
